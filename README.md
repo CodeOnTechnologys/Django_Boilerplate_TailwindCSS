@@ -60,12 +60,12 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
    ```
 7. Apply migrations
 
-   ```
+   ```Python
    python manage.py migrate
    ```
 8. Create a superuser
 
-   ```
+   ```Python
    python manage.py createsuperuser
    ```
 
@@ -75,11 +75,11 @@ Tailwind is compiled locally with the Tailwind CLI via npm — not loaded from
 a CDN. Requires [Node.js](https://nodejs.org/) and npm.
 
 1. Install frontend dependencies
-   ```
+   ```JavaScript
    npm install
    ```
 2. Build Tailwind once (minified), or watch for changes:
-   ```
+   ```JavaScript
    npm run build:css   # one-off minified build
    npm run watch:css   # rebuilds on every save
    ```
@@ -95,13 +95,13 @@ generated and gitignored — never add files there by hand.
 
 Run Django and the Tailwind watcher together in one terminal:
 
-```
+```JavaScript
 npm run dev
 ```
 
 Or run them separately:
 
-```
+```Python
 python manage.py runserver_plus   # or: python manage.py runserver
 npm run watch:css
 ```
