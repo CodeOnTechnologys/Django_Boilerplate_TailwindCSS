@@ -108,3 +108,19 @@ npm run watch:css
 
 Before deploying, run `npm run build:css` followed by
 `python manage.py collectstatic`.
+
+**Git Hub **
+
+Check your current repository
+
+```JavaScript
+git remote -v
+```
+
+If you want to completely remove the old GitHub connection
+
+```JavaScript
+git remote remove origin
+git remote add origin git@github.com:CodeOnTechnologys/Testing.git
+git push -u origin main
+```
