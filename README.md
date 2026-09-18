@@ -35,7 +35,7 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
    ```Python
    pip install -r requirements.txt
    ```
-4. Create your local settings from the example
+4. Create your local settings from the example -> cp for linux and copy for windows
 
    ```Python
    cp examples/local_settings.example Django_Boilerplate_TailwindCSS/local_settings.py
