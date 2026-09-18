@@ -1,0 +1,58 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block title %}Dashboard – {{ SITE_NAME }}{% endblock title %}
+
+{% block content %}
+<div>
+    <h1 class="text-2xl font-bold text-gray-900">
+        Welcome back, {{ request.user.profile.name|default:request.user.email }}
+    </h1>
+    <p class="mt-1 text-gray-500">Here's an overview of your account.</p>
+
+    <div class="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+            <p class="text-sm text-gray-500">Account status</p>
+            <p class="mt-1 text-lg font-semibold text-gray-900">
+                {% if request.user.verified_email %}
+                <span class="inline-flex items-center gap-1.5 text-green-700">
+                    <span class="w-2 h-2 rounded-full bg-green-500"></span> Verified
+                </span>
+                {% else %}
+                <span class="inline-flex items-center gap-1.5 text-yellow-700">
+                    <span class="w-2 h-2 rounded-full bg-yellow-500"></span> Unverified
+                </span>
+                {% endif %}
+            </p>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+            <p class="text-sm text-gray-500">Email</p>
+            <p class="mt-1 text-lg font-semibold text-gray-900 truncate">{{ request.user.email }}</p>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+            <p class="text-sm text-gray-500">Member since</p>
+            <p class="mt-1 text-lg font-semibold text-gray-900">{{ request.user.date_joined|date:"F Y" }}</p>
+        </div>
+    </div>
+
+    <div class="mt-8 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+        <h2 class="text-lg font-semibold text-gray-900">Getting started</h2>
+        <ul class="mt-4 space-y-3">
+            <li>
+                <a href="{% url 'customauth:profile' %}" class="text-indigo-600 hover:underline text-sm font-medium">
+                    Complete your profile &rarr;
+                </a>
+            </li>
+            {% if request.user.is_staff %}
+            <li>
+                <a href="{% url 'admin:index' %}" class="text-indigo-600 hover:underline text-sm font-medium">
+                    Open the admin panel &rarr;
+                </a>
+            </li>
+            {% endif %}
+        </ul>
+    </div>
+</div>
+{% endblock content %}

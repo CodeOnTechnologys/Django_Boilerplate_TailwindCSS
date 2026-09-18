@@ -1,0 +1,98 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" class="font-sans">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+    {% block extra_meta %}{% endblock %}
+
+    {% include 'base/header.html' %}
+
+    <!-- Custom styles -->
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+
+    {% block extra_css %}{% endblock %}
+</head>
+<body class="font-sans antialiased bg-gray-50 text-gray-900 min-h-screen flex flex-col">
+    <!-- Header -->
+    <header class="bg-white/80 backdrop-blur border-b border-gray-200 sticky top-0 z-40" x-data="{ open: false }">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <a href="/" class="flex items-center gap-2 text-lg font-bold text-gray-900">
+                        <img src="{% static 'logo/icon.svg' %}" alt="" class="w-7 h-7" />
+                        {{ SITE_NAME }}
+                    </a>
+                    <nav class="ml-8 hidden sm:flex space-x-1 items-center">
+                        <a href="/" class="px-3 py-2 rounded-md text-sm font-medium transition-colors {% if request.path == '/' %}text-indigo-600 bg-indigo-50{% else %}text-gray-600 hover:text-gray-900 hover:bg-gray-100{% endif %}">Home</a>
+                        {% if request.user.is_authenticated %}
+                        <a href="{% url 'dashboard:dashboard' %}" class="px-3 py-2 rounded-md text-sm font-medium transition-colors {% if 'dashboard' in request.path %}text-indigo-600 bg-indigo-50{% else %}text-gray-600 hover:text-gray-900 hover:bg-gray-100{% endif %}">Dashboard</a>
+                        <a href="{% url 'customauth:profile' %}" class="px-3 py-2 rounded-md text-sm font-medium transition-colors {% if 'profile' in request.path %}text-indigo-600 bg-indigo-50{% else %}text-gray-600 hover:text-gray-900 hover:bg-gray-100{% endif %}">Profile</a>
+                        <a href="{% url 'customauth:logout' %}" class="ml-2 px-3 py-2 rounded-md text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors">Logout</a>
+                        {% else %}
+                        <a href="{% url 'customauth:login' %}" class="px-3 py-2 rounded-md text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors">Login</a>
+                        <a href="{% url 'customauth:register' %}" class="ml-2 px-4 py-2 rounded-md text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition-colors shadow-sm">Register</a>
+                        {% endif %}
+                    </nav>
+                </div>
+
+                <!-- Mobile menu button -->
+                <div class="flex items-center sm:hidden">
+                    <button @click="open = !open" :aria-expanded="open" class="inline-flex items-center justify-center p-2 rounded-md text-gray-500 hover:text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500">
+                        <span class="sr-only">Open main menu</span>
+                        <svg class="h-6 w-6" x-show="!open" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                        <svg class="h-6 w-6" x-show="open" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile menu, show/hide based on menu state -->
+        <div class="sm:hidden border-t border-gray-200" x-show="open" x-cloak>
+            <div class="px-2 pt-2 pb-3 space-y-1">
+                <a href="/" class="block px-3 py-2 rounded-md text-base font-medium text-gray-900 bg-gray-50">Home</a>
+                {% if request.user.is_authenticated %}
+                <a href="{% url 'dashboard:dashboard' %}" class="block px-3 py-2 rounded-md text-base font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50">Dashboard</a>
+                <a href="{% url 'customauth:profile' %}" class="block px-3 py-2 rounded-md text-base font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50">Profile</a>
+                <a href="{% url 'customauth:logout' %}" class="block px-3 py-2 rounded-md text-base font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50">Logout</a>
+                {% else %}
+                <a href="{% url 'customauth:login' %}" class="block px-3 py-2 rounded-md text-base font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50">Login</a>
+                <a href="{% url 'customauth:register' %}" class="block px-3 py-2 rounded-md text-base font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50">Register</a>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <!-- Main content -->
+    <main class="flex-1">
+        {% block main %}
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+            {% block content %}
+            <div class="text-center py-16">
+                <h1 class="text-2xl font-bold text-gray-900 mb-2">This is your base template</h1>
+                <p class="text-gray-500">Override {% templatetag openblock %} block content {% templatetag closeblock %} to start building your app.</p>
+            </div>
+            {% endblock %}
+        </div>
+        {% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-gray-200 bg-white">
+        <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+            <p class="text-center text-sm text-gray-500">
+                &copy; {% now "Y" %} {{ SITE_NAME }}. All rights reserved.
+            </p>
+        </div>
+    </footer>
+
+    {% block extra_js %}{% endblock %}
+    {% include 'base/message.html' %}
+</body>
+</html>

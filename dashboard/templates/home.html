@@ -1,0 +1,109 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block title %}{{ SITE_NAME }}{% endblock title %}
+
+{% block main %}
+<!-- Hero -->
+<section class="relative overflow-hidden bg-gray-50">
+    <div class="absolute inset-x-0 -top-40 -z-10 transform-gpu blur-3xl" aria-hidden="true">
+        <div class="mx-auto aspect-[1155/678] w-[72rem] bg-gradient-to-tr from-indigo-200 to-indigo-400 opacity-30"
+             style="clip-path: polygon(74.1% 44.1%, 100% 61.6%, 97.5% 26.9%, 85.5% 0.1%, 80.7% 2%, 72.5% 32.5%, 60.2% 62.4%, 52.4% 68.1%, 47.5% 58.3%, 45.2% 34.5%, 27.5% 76.7%, 0.1% 64.9%, 17.9% 100%, 27.6% 76.8%, 76.1% 97.7%, 74.1% 44.1%)">
+        </div>
+    </div>
+
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28 text-center">
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium text-indigo-700 bg-indigo-100">
+            Django + Tailwind CSS
+        </span>
+        <h1 class="mt-5 text-4xl sm:text-5xl font-extrabold tracking-tight text-gray-900">
+            Ship your next Django app faster with {{ SITE_NAME }}
+        </h1>
+        <p class="mt-6 max-w-2xl mx-auto text-lg text-gray-600">
+            Auth, admin, and Tailwind CSS wired up and ready — so you can start on your product
+            instead of your boilerplate.
+        </p>
+        <div class="mt-10 flex flex-wrap items-center justify-center gap-4">
+            {% if request.user.is_authenticated %}
+            <a href="{% url 'dashboard:dashboard' %}"
+               class="inline-flex items-center justify-center px-6 py-3 rounded-md text-base font-medium text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition-colors">
+                Go to Dashboard
+            </a>
+            {% else %}
+            <a href="{% url 'customauth:register' %}"
+               class="inline-flex items-center justify-center px-6 py-3 rounded-md text-base font-medium text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition-colors">
+                Get Started
+            </a>
+            <a href="{% url 'customauth:login' %}"
+               class="inline-flex items-center justify-center px-6 py-3 rounded-md text-base font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors">
+                Sign In
+            </a>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<!-- Features -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+    <div class="text-center max-w-2xl mx-auto">
+        <h2 class="text-2xl sm:text-3xl font-bold text-gray-900">Everything you need to start building</h2>
+        <p class="mt-3 text-gray-600">A batteries-included starting point, not a toy example.</p>
+    </div>
+
+    <div class="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md hover:border-indigo-200 transition">
+            <div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+            </div>
+            <h3 class="mt-4 font-semibold text-gray-900">Full auth flow</h3>
+            <p class="mt-2 text-sm text-gray-600">Registration with email confirmation, login, and password reset — built in and working.</p>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md hover:border-indigo-200 transition">
+            <div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v18M4 7h16M4 7a2 2 0 012-2h12a2 2 0 012 2m-16 0v12a2 2 0 002 2h12a2 2 0 002-2V7" />
+                </svg>
+            </div>
+            <h3 class="mt-4 font-semibold text-gray-900">Admin ready</h3>
+            <p class="mt-2 text-sm text-gray-600">A Jazzmin-themed Django admin, pre-configured for the custom user model.</p>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md hover:border-indigo-200 transition">
+            <div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7" />
+                </svg>
+            </div>
+            <h3 class="mt-4 font-semibold text-gray-900">Tailwind CSS</h3>
+            <p class="mt-2 text-sm text-gray-600">Compiled locally with the Tailwind CLI — no CDN script, ready for production.</p>
+        </div>
+
+        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md hover:border-indigo-200 transition">
+            <div class="w-10 h-10 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+            </div>
+            <h3 class="mt-4 font-semibold text-gray-900">REST-ready</h3>
+            <p class="mt-2 text-sm text-gray-600">Django REST Framework is installed, so your first API endpoint is minutes away.</p>
+        </div>
+    </div>
+</section>
+
+<!-- CTA -->
+{% if not request.user.is_authenticated %}
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+    <div class="rounded-2xl bg-indigo-600 px-6 py-14 sm:px-14 text-center shadow-sm">
+        <h2 class="text-2xl sm:text-3xl font-bold text-white">Ready to build?</h2>
+        <p class="mt-3 text-indigo-100">Create an account and see the whole flow in a couple of minutes.</p>
+        <a href="{% url 'customauth:register' %}"
+           class="mt-8 inline-flex items-center justify-center px-6 py-3 rounded-md text-base font-medium text-indigo-600 bg-white hover:bg-indigo-50 shadow-sm transition-colors">
+            Create your account
+        </a>
+    </div>
+</section>
+{% endif %}
+{% endblock main %}

@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+    --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@source "../dashboard/templates/**/*.html";
+@source "../customauth/templates/**/*.html";
+@source "../customauth/forms/**/*.py";
