@@ -20,40 +20,51 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 ## Development Setup
 
 1. Create a repository from this template or clone it
-   ```
+
+   ```Python
    git clone git@github.com:Tanvir-yzu/django_boilerplate_tanvir.git
    ```
 2. Create and activate a virtual environment
-   ```
+
+   ```Python
    python -m venv venv
    source venv/bin/activate        # Windows: venv\Scripts\activate
    ```
 3. Install Python dependencies
-   ```
+
+   ```Python
    pip install -r requirements.txt
    ```
 4. Create your local settings from the example
+
+   ```Python
+   cp examples/local_settings.example Django_Boilerplate_TailwindCSS/local_settings.py
+
+   copy examples\local_settings.example Django_Boilerplate_TailwindCSS\local_settings.py
    ```
-   cp examples/local_settings.example Django_Boilerplate_TailwindCSS/local_settings.py   # Windows: copy
-   ```
+
    `SECRET_KEY` generates itself automatically on first run — nothing to
    do there. Edit `local_settings.py` to set `SITE_NAME` (used in page
    titles and emails), `ALLOWED_HOSTS`, your database, and email (Gmail
    SMTP) settings — registration and password reset emails won't send
    until email is configured.
 5. Create the logs directory if it doesn't already exist
-   ```
+
+   ```Python
    mkdir -p logs
    ```
 6. (Optional) Rename the project from `Django_Boilerplate_TailwindCSS` to your own name
-   ```
+
+   ```Python
    python manage.py renameproject Django_Boilerplate_TailwindCSS <your_project_name>
    ```
 7. Apply migrations
+
    ```
    python manage.py migrate
    ```
 8. Create a superuser
+
    ```
    python manage.py createsuperuser
    ```
@@ -83,11 +94,13 @@ generated and gitignored — never add files there by hand.
 ## Running the Project
 
 Run Django and the Tailwind watcher together in one terminal:
+
 ```
 npm run dev
 ```
 
 Or run them separately:
+
 ```
 python manage.py runserver_plus   # or: python manage.py runserver
 npm run watch:css
