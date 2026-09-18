@@ -22,7 +22,7 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 1. Create a repository from this template or clone it
 
    ```Python
-   git clone git@github.com:Tanvir-yzu/django_boilerplate_tanvir.git
+   git clone git@github.com:CodeOnTechnologys/Django_Boilerplate_TailwindCSS.git
    ```
 2. Create and activate a virtual environment
 
