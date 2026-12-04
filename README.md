@@ -16,21 +16,90 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 - `django-extensions` for extra management commands (e.g. `runserver_plus`)
 - Django REST Framework installed and ready to wire up
 - Tailwind CSS v4, compiled locally via the Tailwind CLI (no CDN script)
+- One-command interactive setup (`npm run setup`) and a single dev command
+  (`npm run dev`) that runs Django and Tailwind together
 
 ## Quick Setup
 
-Requires Python 3.10+ and Node.js 20.12+. After cloning, run:
+Requires [Python](https://www.python.org/) 3.10+ (3.12 recommended) and
+[Node.js](https://nodejs.org/) 22+. After cloning, run:
 
 ```bash
 npm run setup
 npm run dev
 ```
 
-`npm run setup` walks through everything below in the terminal: it creates a
-`venv/`, installs Python and npm packages, creates `local_settings.py` (asking
-for a site name), builds Tailwind, applies migrations, and offers to create a
-superuser. It's safe to re-run; use `npm run setup -- --yes` to skip prompts.
-`npm run dev` uses the `venv/` Python automatically.
+Then open <http://127.0.0.1:8000/>.
+
+`npm run setup` walks through the whole project setup in the terminal:
+
+```text
+┌  Let's get you set up
+│
+◆  Checking tools                                       1/7 ━━──────────
+│  ✔ Node.js                                                    v24.18.0
+│  ✔ Python  system                                              v3.12.7
+│
+◆  Virtual environment                                  2/7 ━━━─────────
+│  ✔ Creating venv/                                                 5.4s
+│
+◆  Python packages                                      3/7 ━━━━━───────
+│  ✔ Installing requirements.txt                                   25.0s
+│
+◆  Local settings & logs                                4/7 ━━━━━━━─────
+│  ◇ What is your site called? · My App
+│  ◇ Which OS are you on? · Windows
+│  Windows · Command Prompt
+│  $ copy examples\local_settings.example Django_Boilerplate_TailwindCSS\local_settings.py
+│  ✔ Created local_settings.py  SITE_NAME = My App
+│  $ mkdir logs
+│  ✔ Created logs/  debug.log and warnings.log are written here
+│
+◆  Tailwind CSS                                         5/7 ━━━━━━━━━───
+│  ✔ Installing npm packages                                       14.4s
+│  ✔ Building static/css/tailwind.css                               0.5s
+│
+◆  Database                                             6/7 ━━━━━━━━━━──
+│  ✔ Applying migrations                                            1.2s
+│
+◆  Admin account                                        7/7 ━━━━━━━━━━━━
+│  ◇ Create a superuser now? · Yes
+│
+└  ✔ Ready in 55.2s
+```
+
+| Step | What it does |
+| --- | --- |
+| Checking tools | Finds Node.js and Python 3.10+ (`py -3`, `python` or `python3`) |
+| Virtual environment | Creates `venv/` unless `venv/`, `.venv/` or `env/` already exists |
+| Python packages | Upgrades pip and installs `requirements.txt` into the venv |
+| Local settings & logs | Asks for a site name and your OS (macOS / Linux / Windows, auto-detected), shows that OS's commands, then creates `local_settings.py` from `examples/local_settings.example` and the `logs/` directory (each skipped if it already exists) |
+| Tailwind CSS | Runs `npm install` and builds `static/css/tailwind.css` |
+| Database | Runs `migrate` |
+| Admin account | Offers to run `createsuperuser` (skipped if a superuser exists) |
+
+It's safe to re-run: finished steps are skipped or finish instantly. If a
+step fails, the end of its output is shown with a hint on how to fix it.
+
+| Option | Effect |
+| --- | --- |
+| `npm run setup -- --yes` (or `-y`) | Accept all defaults, never prompt (good for CI) |
+| `npm run setup -- --no-superuser` | Skip the superuser step |
+
+Email settings in `local_settings.py` are placeholders — registration and
+password reset emails won't send until you fill them in.
+
+### npm scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run setup` | Interactive one-command project setup |
+| `npm run dev` | Django dev server + Tailwind watcher in one terminal |
+| `npm run build:css` | One-off minified Tailwind build |
+| `npm run watch:css` | Rebuild Tailwind on every save |
+
+The scripts live in [`scripts/`](scripts/) and only depend on Node.js itself
+(plus `concurrently` for `npm run dev`).
 
 ## Development Setup (manual)
 
@@ -114,6 +183,32 @@ Run Django and the Tailwind watcher together in one terminal:
 ```bash
 npm run dev
 ```
+
+It prints a banner with the local and admin URLs, then streams both
+processes with timestamped, labelled output. Stopping one (or pressing
+Ctrl+C) stops both.
+
+```text
+  ╭─────────────────────────────────────────────────────────╮
+  │  ◆ Django Boilerplate dev server                        │
+  │                                                         │
+  │  Local  http://127.0.0.1:8000/                          │
+  │  Admin  http://127.0.0.1:8000/management/               │
+  │  CSS    static_src/input.css → static/css/tailwind.css  │
+  │  Python venv/                                           │
+  │                                                         │
+  │  Press  Ctrl+C to stop both processes                   │
+  ╰─────────────────────────────────────────────────────────╯
+
+00:42:45  CSS  │ Done in 76ms
+00:42:45  WEB  │  * Running on http://127.0.0.1:8000
+```
+
+| Option | Effect |
+| --- | --- |
+| `npm run dev -- 0.0.0.0:9000` | Serve on a different address/port (or set `DJANGO_ADDR`) |
+| `PYTHON=python3 npm run dev` | Use a specific Python instead of the auto-detected `venv/` |
+| `NO_COLOR=1` / `FORCE_COLOR=1` | Turn terminal colors off / force them on |
 
 Or run them separately:
 

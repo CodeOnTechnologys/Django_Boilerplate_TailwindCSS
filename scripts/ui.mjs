@@ -1,5 +1,6 @@
 // Shared terminal styling for the npm scripts (no dependencies beyond Node itself).
 import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { styleText } from 'node:util';
 
@@ -45,14 +46,38 @@ export function box(rows, labelWidth = 7) {
     console.log();
 }
 
-/** Path to the project's virtualenv Python, if one exists. */
+/**
+ * The virtualenv Python to use: the currently activated one (VIRTUAL_ENV) first,
+ * then venv/, .venv/ or env/ inside the project. Returns null if there is none.
+ */
 export function venvPython() {
+    const active = process.env.VIRTUAL_ENV;
+    if (active) {
+        const exe = join(active, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+        if (existsSync(exe)) {
+            const rel = relative(fileURLToPath(ROOT), active);
+            const inside = rel && !rel.startsWith('..') && !isAbsolute(rel);
+            return { dir: inside ? rel.replace(/\\/g, '/') : active, path: exe, active: true };
+        }
+    }
     for (const dir of ['venv', '.venv', 'env']) {
         const exe = process.platform === 'win32' ? `${dir}/Scripts/python.exe` : `${dir}/bin/python`;
         const url = new URL(exe, ROOT);
         if (existsSync(url)) return { dir, path: fileURLToPath(url) };
     }
     return null;
+}
+
+/** URL prefix the Django admin is mounted on, read from the project's urls.py. */
+export function adminPath() {
+    try {
+        const src = readFileSync(new URL('Django_Boilerplate_TailwindCSS/urls.py', ROOT), 'utf8');
+        const m = src.match(/path\(\s*['"]([^'"]*)['"]\s*,\s*admin\.site\.urls/);
+        if (m) return m[1];
+    } catch {
+        /* fall through to Django's default */
+    }
+    return 'admin/';
 }
 
 export function siteName() {

@@ -10,7 +10,7 @@
  * Uses the project's venv/.venv Python automatically; override with PYTHON=...
  */
 import concurrently from 'concurrently';
-import { box, color, gradient, s, siteName, venvPython } from './ui.mjs';
+import { adminPath, box, color, gradient, s, siteName, venvPython } from './ui.mjs';
 
 const addr = process.argv[2] || process.env.DJANGO_ADDR || '127.0.0.1:8000';
 const venv = venvPython();
@@ -21,9 +21,9 @@ box([
     [gradient('◆ ' + siteName()) + ' ' + s('dim', 'dev server')],
     null,
     [s('dim', 'Local'), s(['bold', 'cyan'], url)],
-    [s('dim', 'Admin'), s('cyan', url + 'admin/')],
+    [s('dim', 'Admin'), s('cyan', url + adminPath())],
     [s('dim', 'CSS'), s('white', 'static_src/input.css → static/css/tailwind.css')],
-    [s('dim', 'Python'), s('white', venv && !process.env.PYTHON ? `${venv.dir}/` : 'system (no venv found)')],
+    [s('dim', 'Python'), s('white', process.env.PYTHON ? process.env.PYTHON : venv ? (venv.active ? `${venv.dir} (active)` : `${venv.dir}/`) : 'system (no venv found)')],
     null,
     [s('dim', 'Press'), s('white', 'Ctrl+C') + s('dim', ' to stop both processes')],
 ]);

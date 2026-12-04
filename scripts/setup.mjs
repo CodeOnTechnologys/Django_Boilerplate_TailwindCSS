@@ -5,7 +5,7 @@
  *   1. checks Node and Python
  *   2. creates a virtualenv (venv/) if none exists
  *   3. installs Python requirements into it
- *   4. creates local_settings.py from the example (asks for a site name)
+ *   4. creates local_settings.py from the example (asks for a site name and OS) and logs/
  *   5. installs npm packages and builds Tailwind CSS
  *   6. applies migrations
  *   7. optionally creates a superuser
@@ -17,7 +17,7 @@
  *   --no-superuser     skip the superuser step
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { ROOT, color, gradient, plain, s, venvPython } from './ui.mjs';
@@ -100,7 +100,8 @@ function run(label, cmd, cmdArgs, { shell = false } = {}) {
             }, 80);
         }
         let output = '';
-        const child = spawn(cmd, cmdArgs, { cwd, shell, env: { ...process.env, PYTHONUNBUFFERED: '1' } });
+        // With a shell, pass one command string (passing args alongside shell is deprecated in Node).
+        const child = spawn(shell ? [cmd, ...cmdArgs].join(' ') : cmd, shell ? [] : cmdArgs, { cwd, shell, env: { ...process.env, PYTHONUNBUFFERED: '1' } });
         child.stdout.on('data', (d) => (output += d));
         child.stderr.on('data', (d) => (output += d));
         let finished = false;
@@ -150,6 +151,25 @@ async function ask(question, fallback) {
     return value;
 }
 
+/** Reads raw keypresses until `handler` calls `done(value)`. Ctrl+C cancels setup. */
+function readKeys(handler) {
+    return new Promise((resolve) => {
+        emitKeypressEvents(process.stdin);
+        process.stdin.setRawMode(true);
+        process.stdin.resume();
+        const onKey = (str, key = {}) => {
+            if (key.ctrl && key.name === 'c') return cancel();
+            handler(key, str, (value) => {
+                process.stdin.off('keypress', onKey);
+                process.stdin.setRawMode(false);
+                process.stdin.pause();
+                resolve(value);
+            });
+        };
+        process.stdin.on('keypress', onKey);
+    });
+}
+
 /** Yes/No toggle: ←/→ or Tab to switch, Y/N to pick, Enter to confirm. */
 async function confirm(question, initial = true) {
     if (!interactive) return initial;
@@ -161,30 +181,45 @@ async function confirm(question, initial = true) {
     line(`${s('cyan', '?')} ${s('bold', question)}`);
     cursor(false);
     render();
-    emitKeypressEvents(process.stdin);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    const result = await new Promise((resolve) => {
-        const finish = () => {
-            process.stdin.off('keypress', onKey);
-            process.stdin.setRawMode(false);
-            process.stdin.pause();
-            resolve(value);
-        };
-        const onKey = (_str, key = {}) => {
-            if (key.ctrl && key.name === 'c') return cancel();
-            if (['left', 'right', 'up', 'down', 'tab', 'h', 'l'].includes(key.name)) value = !value;
-            else if (key.name === 'y') value = true;
-            else if (key.name === 'n') value = false;
-            render();
-            if (['y', 'n', 'return', 'enter'].includes(key.name)) finish();
-        };
-        process.stdin.on('keypress', onKey);
+    const result = await readKeys((key, _str, done) => {
+        if (['left', 'right', 'up', 'down', 'tab', 'h', 'l'].includes(key.name)) value = !value;
+        else if (key.name === 'y') value = true;
+        else if (key.name === 'n') value = false;
+        render();
+        if (['y', 'n', 'return', 'enter'].includes(key.name)) done(value);
     });
     cursor(true);
     process.stdout.write('\r\x1b[2K\x1b[1A\r\x1b[2K');
     line(`${s('green', '◇')} ${question} ${s('dim', '·')} ${s('cyan', result ? 'Yes' : 'No')}`);
     return result;
+}
+
+/** Vertical list: ↑/↓ (or Tab, j/k) to move, number keys to jump, Enter to pick. */
+async function select(question, options, initial = 0) {
+    if (!interactive) return options[initial];
+    let idx = initial;
+    const render = (first = false) => {
+        if (!first) process.stdout.write(`\x1b[${options.length}A`);
+        options.forEach((o, i) => {
+            const label = i === idx ? `${s('cyan', '❯ ●')} ${s('bold', o.label)}` : `  ${s('dim', `○ ${o.label}`)}`;
+            process.stdout.write(`\r\x1b[2K${rail}  ${label}${o.hint ? '  ' + s('gray', o.hint) : ''}\n`);
+        });
+    };
+    line(`${s('cyan', '?')} ${s('bold', question)}`);
+    cursor(false);
+    render(true);
+    await readKeys((key, str, done) => {
+        if (['up', 'k'].includes(key.name)) idx = (idx - 1 + options.length) % options.length;
+        else if (['down', 'j', 'tab'].includes(key.name)) idx = (idx + 1) % options.length;
+        else if (/^[1-9]$/.test(str ?? '') && Number(str) <= options.length) idx = Number(str) - 1;
+        else if (['return', 'enter'].includes(key.name)) return done();
+        else return;
+        render();
+    });
+    cursor(true);
+    process.stdout.write(`\x1b[${options.length + 1}A\r\x1b[J`);
+    line(`${s('green', '◇')} ${question} ${s('dim', '·')} ${s('cyan', options[idx].label)}`);
+    return options[idx];
 }
 
 // ── intro ──────────────────────────────────────────────────────────────────
@@ -215,7 +250,7 @@ function findPython() {
 let venv = venvPython();
 const sysPython = venv ? null : findPython();
 if (venv) {
-    ok('Python', `${venv.dir}/`, `v${pyVersion(venv.path)}`);
+    ok('Python', venv.active ? `${venv.dir} (active)` : `${venv.dir}/`, `v${pyVersion(venv.path)}`);
 } else if (sysPython) {
     const [maj, min] = sysPython.version.split('.').map(Number);
     if (maj < 3 || (maj === 3 && min < 10)) die(`Python ${sysPython.version} is too old`, 'Install Python 3.10 or newer (3.12 recommended).');
@@ -227,7 +262,7 @@ if (venv) {
 // 2. Virtualenv
 step('Virtual environment');
 if (venv) {
-    skip(`Using existing ${venv.dir}/`);
+    skip(venv.active ? `Using active virtualenv ${venv.dir}` : `Using existing ${venv.dir}/`);
 } else {
     await run('Creating venv/', sysPython.cmd, [...sysPython.pre, '-m', 'venv', 'venv']);
     venv = venvPython();
@@ -240,11 +275,28 @@ await run('Upgrading pip', venv.path, ['-m', 'pip', 'install', '--upgrade', 'pip
 await run('Installing requirements.txt', venv.path, ['-m', 'pip', 'install', '-r', 'requirements.txt', '-q', '--disable-pip-version-check']);
 
 // 4. Local settings
-step('Local settings');
+step('Local settings & logs');
+
+// Each step shows the manual command for the user's OS, then does the work portably.
+const win = (p) => p.replace(/\//g, '\\');
+const systems = [
+    { id: 'darwin', label: 'macOS', shell: 'Terminal (zsh/bash)', copy: `cp ${EXAMPLE} ${SETTINGS}`, mkdir: 'mkdir -p logs' },
+    { id: 'linux', label: 'Linux', shell: 'bash', copy: `cp ${EXAMPLE} ${SETTINGS}`, mkdir: 'mkdir -p logs' },
+    { id: 'win32', label: 'Windows', shell: 'Command Prompt', copy: `copy ${win(EXAMPLE)} ${win(SETTINGS)}`, mkdir: 'mkdir logs' },
+];
+const detected = Math.max(0, systems.findIndex((o) => o.id === process.platform));
+systems[detected].hint = '(detected)';
+let os = systems[detected];
+const showCmd = (cmd) => line(`${s('magenta', '$')} ${s('white', cmd)}`);
+
 if (existsSync(new URL(SETTINGS, ROOT))) {
     skip('local_settings.py already exists', 'left untouched');
 } else {
     const name = await ask('What is your site called?', 'Django Boilerplate');
+    os = await select('Which OS are you on?', systems, detected);
+    line(s('gray', `${os.label} · ${os.shell}`));
+    showCmd(os.copy);
+
     copyFileSync(new URL(EXAMPLE, ROOT), new URL(SETTINGS, ROOT));
     if (name !== 'Django Boilerplate') {
         const file = new URL(SETTINGS, ROOT);
@@ -253,6 +305,14 @@ if (existsSync(new URL(SETTINGS, ROOT))) {
     }
     ok('Created local_settings.py', `SITE_NAME = ${name}`);
     warn('Email settings are placeholders — edit local_settings.py to send mail');
+}
+
+if (existsSync(new URL('logs/', ROOT))) {
+    skip('logs/ already exists');
+} else {
+    showCmd(os.mkdir);
+    mkdirSync(new URL('logs/', ROOT), { recursive: true });
+    ok('Created logs/', 'debug.log and warnings.log are written here');
 }
 
 // 5. Frontend
@@ -304,3 +364,6 @@ const next = [
 const col = Math.max(...next.map(([c]) => c.length)) + 3;
 next.forEach(([cmd, desc], i) => console.log(`   ${gradient(String(i + 1))}  ${s('cyan', cmd.padEnd(col))}${s('dim', desc)}`));
 console.log();
+
+// Exit explicitly: raw-mode keyboard input can otherwise keep the process alive.
+process.exit(0);
