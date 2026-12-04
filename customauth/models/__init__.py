@@ -3,6 +3,6 @@ from .profile import Profile
 
 
 __all__ = [
-    User,
-    Profile,
+    'User',
+    'Profile',
 ]

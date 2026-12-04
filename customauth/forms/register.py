@@ -1,6 +1,8 @@
 from django import forms
 from django.contrib.auth.password_validation import validate_password
 
+from customauth.models import User
+
 INPUT_CLASSES = (
     'mt-1 w-full px-4 py-2 rounded-md bg-white border border-gray-300 '
     'focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 '
@@ -9,7 +11,7 @@ INPUT_CLASSES = (
 
 
 class RegisterForm(forms.Form):
-    """ Custom login form """
+    """ Custom registration form """
     name = forms.CharField(
         label="Name",
         max_length=255,
@@ -20,14 +22,13 @@ class RegisterForm(forms.Form):
             'autofocus': True,
         })
     )
-    email = forms.CharField(
+    email = forms.EmailField(
         label="Email",
         max_length=255,
         widget=forms.EmailInput(attrs={
             'class': INPUT_CLASSES,
             'name': 'email',
             'placeholder': 'you@example.com',
-            'autofocus': True,
         })
     )
     password = forms.CharField(
@@ -49,8 +50,22 @@ class RegisterForm(forms.Form):
         })
     )
 
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError("An account with this email already exists.")
+        return email
+
     def clean_password(self):
         password = self.cleaned_data.get('password')
         if password:
             validate_password(password)
         return password
+
+    def clean(self):
+        cleaned_data = super().clean()
+        password = cleaned_data.get('password')
+        confirm_password = cleaned_data.get('confirm_password')
+        if password and confirm_password and password != confirm_password:
+            self.add_error('confirm_password', "Passwords do not match.")
+        return cleaned_data

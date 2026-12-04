@@ -5,7 +5,7 @@ email confirmation, forgot/reset password, profile), a Jazzmin-themed admin,
 a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 
 [![python-version](https://img.shields.io/badge/Python-3.12-blue)](https://www.python.org/)
-[![django-version](https://img.shields.io/badge/Django-5.0.3-green)](https://www.djangoproject.com/)
+[![django-version](https://img.shields.io/badge/Django-5.2-green)](https://www.djangoproject.com/)
 
 ## Features
 
@@ -21,25 +21,30 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 
 1. Create a repository from this template or clone it
 
-   ```Python
+   ```bash
    git clone git@github.com:CodeOnTechnologys/Django_Boilerplate_TailwindCSS.git
    ```
 2. Create and activate a virtual environment
 
-   ```Python
+   ```bash
    python -m venv venv
-   source venv/bin/activate        # Windows: venv\Scripts\activate
+   source venv/bin/activate        # macOS / Linux
+   venv\Scripts\activate           # Windows
    ```
 3. Install Python dependencies
 
-   ```Python
+   ```bash
    pip install -r requirements.txt
    ```
-4. Create your local settings from the example -> cp for linux and copy for windows
+4. Create your local settings from the example
 
-   ```Python
+   ```bash
+   # macOS / Linux
    cp examples/local_settings.example Django_Boilerplate_TailwindCSS/local_settings.py
+   ```
 
+   ```bat
+   :: Windows
    copy examples\local_settings.example Django_Boilerplate_TailwindCSS\local_settings.py
    ```
 
@@ -47,25 +52,21 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
    do there. Edit `local_settings.py` to set `SITE_NAME` (used in page
    titles and emails), `ALLOWED_HOSTS`, your database, and email (Gmail
    SMTP) settings — registration and password reset emails won't send
-   until email is configured.
-5. Create the logs directory if it doesn't already exist
+   until email is configured. The `logs/` directory is created
+   automatically on first run.
+5. (Optional) Rename the project from `Django_Boilerplate_TailwindCSS` to your own name
 
-   ```Python
-   mkdir -p logs
-   ```
-6. (Optional) Rename the project from `Django_Boilerplate_TailwindCSS` to your own name
-
-   ```Python
+   ```bash
    python manage.py renameproject Django_Boilerplate_TailwindCSS <your_project_name>
    ```
-7. Apply migrations
+6. Apply migrations
 
-   ```Python
+   ```bash
    python manage.py migrate
    ```
-8. Create a superuser
+7. Create a superuser
 
-   ```Python
+   ```bash
    python manage.py createsuperuser
    ```
 
@@ -75,11 +76,11 @@ Tailwind is compiled locally with the Tailwind CLI via npm — not loaded from
 a CDN. Requires [Node.js](https://nodejs.org/) and npm.
 
 1. Install frontend dependencies
-   ```JavaScript
+   ```bash
    npm install
    ```
 2. Build Tailwind once (minified), or watch for changes:
-   ```JavaScript
+   ```bash
    npm run build:css   # one-off minified build
    npm run watch:css   # rebuilds on every save
    ```
@@ -95,13 +96,13 @@ generated and gitignored — never add files there by hand.
 
 Run Django and the Tailwind watcher together in one terminal:
 
-```JavaScript
+```bash
 npm run dev
 ```
 
 Or run them separately:
 
-```Python
+```bash
 python manage.py runserver_plus   # or: python manage.py runserver
 npm run watch:css
 ```
@@ -109,18 +110,37 @@ npm run watch:css
 Before deploying, run `npm run build:css` followed by
 `python manage.py collectstatic`.
 
-**Git Hub **
+## Running Tests
 
-Check your current repository
+```bash
+python manage.py test
+```
 
-```JavaScript
+The `customauth` tests cover registration, email confirmation, login
+(including safe `?next=` redirects and case-insensitive email), and the
+forgot/reset password flow. Emails are captured in memory during tests, so
+no SMTP setup is needed.
+
+## Auth Notes
+
+- Emails are stored lowercase and matched case-insensitively at login.
+- New accounts stay inactive until the confirmation link is clicked.
+- The forgot-password form shows the same message whether or not the email
+  has an account, so it can't be used to discover registered emails.
+- Password reset links expire after 1 hour and work only once.
+
+## Pointing the Repo at Your Own GitHub Remote
+
+Check your current remote:
+
+```bash
 git remote -v
 ```
 
-If you want to completely remove the old GitHub connection
+Replace the template's remote with your own repository:
 
-```JavaScript
+```bash
 git remote remove origin
-git remote add origin git@github.com:CodeOnTechnologys/Testing.git
+git remote add origin git@github.com:<your-username>/<your-repo>.git
 git push -u origin main
 ```

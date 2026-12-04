@@ -5,12 +5,12 @@ from .register import RegisterView, confirm_email
 
 
 __all__ = [
-    LoginView,
-    user_logout,
-    RegisterView,
-    ProfileView,
-    UserProfileView,
-    confirm_email,
-    ForgotPasswordView,
-    SetNewPasswordView,
+    'LoginView',
+    'user_logout',
+    'RegisterView',
+    'ProfileView',
+    'UserProfileView',
+    'confirm_email',
+    'ForgotPasswordView',
+    'SetNewPasswordView',
 ]

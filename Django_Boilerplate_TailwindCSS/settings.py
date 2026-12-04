@@ -93,7 +93,7 @@ AUTH_USER_MODEL = 'customauth.User'
 # https://docs.djangoproject.com/en/4.0/ref/settings/#databases
 
 DATABASES = {
-    'default': os.getenv('DB_CONFIG', DB_CONFIG)
+    'default': DB_CONFIG
 }
 
 

@@ -20,7 +20,7 @@ class RegisterView(View):
     def get(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             return redirect('dashboard:dashboard')
-        return render(request, self.template_name, {'form': self.form_class})
+        return render(request, self.template_name, {'form': self.form_class()})
 
     def post(self, request, *args, **kwargs):
         form = self.form_class(request.POST)
@@ -28,11 +28,6 @@ class RegisterView(View):
             name = form.cleaned_data['name']
             email = form.cleaned_data['email']
             password = form.cleaned_data['password']
-            confirm_password = form.cleaned_data['confirm_password']
-
-            if password != confirm_password:
-                messages.warning(request, "Passwords do not match")
-                return render(request, self.template_name, {'form': form})
 
             # Generate token and create user
             token = str(uuid.uuid4())
@@ -65,12 +60,12 @@ def confirm_email(request, token):
         # First try to find the user with just the token
         user = User.objects.get(email_token=token)
 
-        # Check if user is already active
-        if user.is_active:
+        # Check if the email is already verified
+        if user.verified_email:
             messages.info(request, "Your email has already been confirmed. You can log in.")
             return redirect('customauth:login')
 
-        # If not active, activate the user
+        # Activate the user and mark the email verified
         user.is_active = True
         user.verified_email = True
         user.email_token = None  # Invalidate token

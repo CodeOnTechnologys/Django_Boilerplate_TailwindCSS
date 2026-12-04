@@ -11,28 +11,29 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            'old', nargs='+', type=str, help="current project name"
+            'old', type=str, help="current project name"
         )
         parser.add_argument(
-            'new', nargs='+', type=str, help="new project name"
+            'new', type=str, help="new project name"
         )
 
     def handle(self, *args, **options):
-        old = options["old"][0]
-        new = options["new"][0]
+        old = options["old"]
+        new = options["new"]
 
         base = str(settings.BASE_DIR)
         projectfiles = []
         managefile = os.path.join(base, "manage.py")
         projectfiles.append(managefile)
-        projectfiles += glob.glob(os.path.join(base, old, "*.py"))
-        projectfiles += glob.glob(os.path.join(base, old, "**", "*.py"))
+        projectfiles += glob.glob(
+            os.path.join(base, old, "**", "*.py"), recursive=True
+        )
         for pythonfile in projectfiles:
-            with open(pythonfile, 'r') as file:
+            with open(pythonfile, 'r', encoding='utf-8') as file:
                 filedata = file.read()
 
             filedata = filedata.replace(old, new)
 
-            with open(pythonfile, 'w') as file:
+            with open(pythonfile, 'w', encoding='utf-8') as file:
                 file.write(filedata)
         os.rename(os.path.join(base, old), os.path.join(base, new))

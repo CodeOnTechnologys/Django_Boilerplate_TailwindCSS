@@ -11,11 +11,15 @@ class Usermanager(BaseUserManager):
         """ Create and save a user with given email and password """
         if not email:
             raise ValueError('Email must be set')
-        email = self.normalize_email(email)
+        email = self.normalize_email(email).lower()
         user = self.model(email=email, **extra_fields)
         user.set_password(password)  # Encrypt password
         user.save(using=self._db)  # safe for multiple databases
         return user
+
+    def get_by_natural_key(self, username):
+        """ Case-insensitive email lookup used by authenticate() """
+        return self.get(**{f'{self.model.USERNAME_FIELD}__iexact': username})
 
     def create_user(self, email, password=None, **extra_fields):
         """ Create and save a user with given email and password """

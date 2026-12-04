@@ -10,7 +10,7 @@ INPUT_CLASSES = (
 
 class ForgotPasswordForm(forms.Form):
     """ Form for requesting password reset """
-    email = forms.CharField(
+    email = forms.EmailField(
         label="Email",
         max_length=255,
         widget=forms.EmailInput(attrs={

@@ -9,7 +9,7 @@ INPUT_CLASSES = (
 
 class LoginForm(forms.Form):
     """ Custom login form """
-    email = forms.CharField(
+    email = forms.EmailField(
         label="Email",
         max_length=255,
         widget=forms.EmailInput(attrs={

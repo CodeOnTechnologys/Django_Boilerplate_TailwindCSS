@@ -8,8 +8,7 @@ from django.contrib import messages
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import get_random_string
-from django.urls import reverse_lazy
-from django.contrib.sites.shortcuts import get_current_site
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from customauth.models import User
 from customauth.forms import LoginForm, ForgotPasswordForm, SetPasswordForm
@@ -28,7 +27,7 @@ class LoginView(LoginView):
     def get(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             return redirect('dashboard:dashboard')
-        form = self.form_class
+        form = self.form_class()
         context = {
             'form': form,
         }
@@ -36,6 +35,10 @@ class LoginView(LoginView):
 
     def post(self, request, *args, **kwargs):
         next_page = request.GET.get('next', '')
+        if not url_has_allowed_host_and_scheme(
+            next_page, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            next_page = ''
         form = self.form_class(request.POST)
 
         if form.is_valid():
@@ -51,7 +54,7 @@ class LoginView(LoginView):
 
                     # Create confirmation link
                     confirmation_link = request.build_absolute_uri(
-                        reverse('customauth:set_password', args=[user.email_token])
+                        reverse('customauth:confirm_email', args=[user.email_token])
                     )
 
                     # Send confirmation email
@@ -87,28 +90,24 @@ class ForgotPasswordView(View):
         form = self.form_class(request.POST)
         if form.is_valid():
             email = form.cleaned_data['email']
-            users = User.objects.filter(email=email)
+            for user in User.objects.filter(email__iexact=email):
+                token = str(uuid.uuid4())
 
-            if users.exists():
-                for user in users:
-                    token = str(uuid.uuid4())
+                user.password_reset_token = token
+                user.password_reset_token_created_at = timezone.now()
+                user.save()
 
-                    user.password_reset_token = token
-                    user.password_reset_token_created_at = timezone.now()
-                    user.save()
+                reset_link = request.build_absolute_uri(
+                    reverse('customauth:set_password', kwargs={'token': token})
+                )
+                send_password_reset_email(reset_link, user)
 
-                    reset_path = reverse_lazy('customauth:set_password', kwargs={
-                        'token': token,
-                    })
-
-                    domain = get_current_site(request).domain
-                    reset_link = f"https://{domain}{reset_path}"
-
-                    send_password_reset_email(reset_link, user)
-
-                messages.success(request, "Password reset email has been sent.")
-            else:
-                messages.error(request, "No account found with that email address.")
+            # Same message either way, so the form can't be used to probe
+            # which emails have accounts.
+            messages.success(
+                request,
+                "If an account exists for that email, a password reset link has been sent."
+            )
 
             return redirect('customauth:forgot_password')
 
