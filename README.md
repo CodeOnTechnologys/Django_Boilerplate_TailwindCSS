@@ -17,7 +17,22 @@ a basic dashboard app, and Tailwind CSS compiled locally (no CDN).
 - Django REST Framework installed and ready to wire up
 - Tailwind CSS v4, compiled locally via the Tailwind CLI (no CDN script)
 
-## Development Setup
+## Quick Setup
+
+Requires Python 3.10+ and Node.js 20.12+. After cloning, run:
+
+```bash
+npm run setup
+npm run dev
+```
+
+`npm run setup` walks through everything below in the terminal: it creates a
+`venv/`, installs Python and npm packages, creates `local_settings.py` (asking
+for a site name), builds Tailwind, applies migrations, and offers to create a
+superuser. It's safe to re-run; use `npm run setup -- --yes` to skip prompts.
+`npm run dev` uses the `venv/` Python automatically.
+
+## Development Setup (manual)
 
 1. Create a repository from this template or clone it
 
