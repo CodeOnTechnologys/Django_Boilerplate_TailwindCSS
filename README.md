@@ -36,17 +36,17 @@ Then open <http://127.0.0.1:8000/>.
 ```text
 ┌  Let's get you set up
 │
-◆  Checking tools                                       1/7 ━━──────────
+◆  Checking tools                                       1/8 ━━──────────
 │  ✔ Node.js                                                    v24.18.0
 │  ✔ Python  system                                              v3.12.7
 │
-◆  Virtual environment                                  2/7 ━━━─────────
+◆  Virtual environment                                  2/8 ━━━─────────
 │  ✔ Creating venv/                                                 5.4s
 │
-◆  Python packages                                      3/7 ━━━━━───────
+◆  Python packages                                      3/8 ━━━━━───────
 │  ✔ Installing requirements.txt                                   25.0s
 │
-◆  Local settings & logs                                4/7 ━━━━━━━─────
+◆  Local settings & logs                                4/8 ━━━━━━──────
 │  ◇ What is your site called? · My App
 │  ◇ Which OS are you on? · Windows
 │  Windows · Command Prompt
@@ -55,14 +55,20 @@ Then open <http://127.0.0.1:8000/>.
 │  $ mkdir logs
 │  ✔ Created logs/  debug.log and warnings.log are written here
 │
-◆  Tailwind CSS                                         5/7 ━━━━━━━━━───
+◆  Project name                                         5/8 ━━━━━━━━────
+│  ◇ Rename the project folder Django_Boilerplate_TailwindCSS/ to match your site? · Yes
+│  ◇ New project name? (letters, digits, underscores) · my_app
+│  $ python manage.py renameproject Django_Boilerplate_TailwindCSS my_app
+│  ✔ Renaming Django_Boilerplate_TailwindCSS/ → my_app/             0.9s
+│
+◆  Tailwind CSS                                         6/8 ━━━━━━━━━───
 │  ✔ Installing npm packages                                       14.4s
 │  ✔ Building static/css/tailwind.css                               0.5s
 │
-◆  Database                                             6/7 ━━━━━━━━━━──
+◆  Database                                             7/8 ━━━━━━━━━━━─
 │  ✔ Applying migrations                                            1.2s
 │
-◆  Admin account                                        7/7 ━━━━━━━━━━━━
+◆  Admin account                                        8/8 ━━━━━━━━━━━━
 │  ◇ Create a superuser now? · Yes
 │
 └  ✔ Ready in 55.2s
@@ -74,6 +80,7 @@ Then open <http://127.0.0.1:8000/>.
 | Virtual environment | Creates `venv/` unless `venv/`, `.venv/` or `env/` already exists |
 | Python packages | Upgrades pip and installs `requirements.txt` into the venv |
 | Local settings & logs | Asks for a site name and your OS (macOS / Linux / Windows, auto-detected), shows that OS's commands, then creates `local_settings.py` from `examples/local_settings.example` and the `logs/` directory (each skipped if it already exists) |
+| Project name | Offers to rename the project folder `Django_Boilerplate_TailwindCSS/` to match your site name (e.g. `My App` → `my_app`) with `renameproject`. Hyphens and spaces become underscores. The name is validated first (see below). Skipped once renamed |
 | Tailwind CSS | Runs `npm install` and builds `static/css/tailwind.css` |
 | Database | Runs `migrate` |
 | Admin account | Offers to run `createsuperuser` (skipped if a superuser exists) |
@@ -85,9 +92,43 @@ step fails, the end of its output is shown with a hint on how to fix it.
 | --- | --- |
 | `npm run setup -- --yes` (or `-y`) | Accept all defaults, never prompt (good for CI) |
 | `npm run setup -- --no-superuser` | Skip the superuser step |
+| `npm run setup -- --rename my_app` | Rename the project folder to `my_app` without asking |
 
 Email settings in `local_settings.py` are placeholders — registration and
 password reset emails won't send until you fill them in.
+
+**Site name vs. project name:** the *site name* (`SITE_NAME`) is the display
+name shown in page titles, the navbar and emails — it can be anything, like
+`termora-remote`. The *project name* is the Python package folder Django
+imports (`<name>.settings`, `<name>.urls`), so it must be a valid identifier,
+like `termora_remote`.
+
+Before renaming, the new folder name must pass 7 checks. Both
+`npm run setup` and `manage.py renameproject` enforce them:
+
+| Check | Rejects, for example |
+| --- | --- |
+| 2–50 characters | `x` |
+| Only letters, digits and underscores | `termora-remote`, `my app`, `my.app` |
+| Doesn't start with a digit or `__` | `2fast`, `__init_x` |
+| Not a Windows device name | `con`, `nul`, `com1`, `lpt1` |
+| Not a reserved project folder | `venv`, `static`, `logs`, `templates`, `customauth` |
+| No file or folder with that name exists (any letter case) | `Customauth`, `Static` |
+| Not a Python keyword or installed module | `class`, `django`, `test` |
+
+If a name fails, setup shows a ✔/✖ checklist for every rule and offers a
+corrected name that passes, such as `nul` → `nul_app` or `my-app` → `my_app`:
+
+```text
+│  ✖ "con" can't be used as the folder name (1 of 7 checks failed)
+│    ✔ 2–50 characters
+│    ✔ Only letters, digits and underscores (no hyphens, spaces or dots)
+│    ✔ Doesn't start with a digit or a double underscore
+│    ✖ Not a Windows device name (CON, NUL, COM1, …)
+│    ✔ Not a reserved project folder (venv, static, logs, …)
+│    ✔ No file or folder with that name exists here
+│    ✔ Not a Python keyword or installed module (django, test, …)
+```
 
 ### npm scripts
 
@@ -143,6 +184,11 @@ The scripts live in [`scripts/`](scripts/) and only depend on Node.js itself
    ```bash
    python manage.py renameproject Django_Boilerplate_TailwindCSS <your_project_name>
    ```
+
+   The new name must be a valid Python package name (letters, digits and
+   underscores, e.g. `termora_remote` rather than `termora-remote`). The
+   command updates `manage.py` and every `.py` file in the package, then
+   renames the folder. It refuses names that already exist.
 6. Apply migrations
 
    ```bash

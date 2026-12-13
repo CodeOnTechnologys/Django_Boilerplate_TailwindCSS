@@ -6,26 +6,28 @@
  *   2. creates a virtualenv (venv/) if none exists
  *   3. installs Python requirements into it
  *   4. creates local_settings.py from the example (asks for a site name and OS) and logs/
- *   5. installs npm packages and builds Tailwind CSS
- *   6. applies migrations
- *   7. optionally creates a superuser
+ *   5. optionally renames the project package to match the site name
+ *   6. installs npm packages and builds Tailwind CSS
+ *   7. applies migrations
+ *   8. optionally creates a superuser
  *
  * Safe to re-run: finished steps are skipped or are no-ops.
  *
  * Flags:
  *   -y, --yes          accept all defaults, never prompt
  *   --no-superuser     skip the superuser step
+ *   --rename <name>    rename the project package without asking
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { ROOT, color, gradient, plain, s, venvPython } from './ui.mjs';
+import { ROOT, color, gradient, plain, projectPackage, s, siteName, toPackageName, venvPython } from './ui.mjs';
 
 const cwd = fileURLToPath(ROOT);
 const args = process.argv.slice(2);
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY) && !args.includes('-y') && !args.includes('--yes');
-const SETTINGS = 'Django_Boilerplate_TailwindCSS/local_settings.py';
+const SETTINGS = `${projectPackage()}/local_settings.py`;
 const EXAMPLE = 'examples/local_settings.example';
 const started = Date.now();
 
@@ -38,7 +40,7 @@ const started = Date.now();
 //   └  Ready in 55.2s
 
 const W = Math.max(48, Math.min(process.stdout.columns || 72, 72));
-const TOTAL = 7;
+const TOTAL = 8;
 let stepNo = 0;
 
 const rail = s('gray', '│');
@@ -250,7 +252,9 @@ function findPython() {
 let venv = venvPython();
 const sysPython = venv ? null : findPython();
 if (venv) {
-    ok('Python', venv.active ? `${venv.dir} (active)` : `${venv.dir}/`, `v${pyVersion(venv.path)}`);
+    const version = pyVersion(venv.path);
+    if (!version) die(`The virtualenv in ${venv.dir} is broken`, `Delete ${venv.dir} and re-run npm run setup to recreate it.`);
+    ok('Python', venv.active ? `${venv.dir} (active)` : `${venv.dir}/`, `v${version}`);
 } else if (sysPython) {
     const [maj, min] = sysPython.version.split('.').map(Number);
     if (maj < 3 || (maj === 3 && min < 10)) die(`Python ${sysPython.version} is too old`, 'Install Python 3.10 or newer (3.12 recommended).');
@@ -315,18 +319,104 @@ if (existsSync(new URL('logs/', ROOT))) {
     ok('Created logs/', 'debug.log and warnings.log are written here');
 }
 
-// 5. Frontend
+// 5. Project name
+step('Project name');
+const pkg = projectPackage();
+const renameFlag = args.includes('--rename') ? args[args.indexOf('--rename') + 1] : undefined;
+
+// Folder names that would clash with the project layout or tooling (compared case-insensitively).
+const RESERVED_FOLDERS = ['venv', 'env', 'node_modules', 'static', 'static_src', 'staticfiles', 'media', 'templates', 'logs', 'scripts', 'examples', 'customauth', 'dashboard'];
+// Device names Windows won't allow as a folder name, in any case.
+const WINDOWS_DEVICES = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+
+/**
+ * Validates a new project folder name. Returns one { label, pass } entry per rule,
+ * so the caller can show a checklist. The Python check only runs once the name is
+ * syntactically valid.
+ */
+function checkFolderName(name) {
+    const lower = name.toLowerCase();
+    const syntax = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+    const taken = readdirSync(ROOT).some((entry) => entry.toLowerCase() === lower);
+    let importable = false;
+    if (syntax) {
+        // Keywords and importable modules (django, test, logging, …) would shadow or break imports.
+        const r = spawnSync(
+            venv.path,
+            ['-c', 'import importlib.util as u, keyword, sys; n = sys.argv[1]; print(keyword.iskeyword(n) or u.find_spec(n) is not None)', name],
+            { cwd, encoding: 'utf8' },
+        );
+        importable = r.stdout?.trim() === 'True';
+    }
+    return [
+        { label: '2–50 characters', pass: name.length >= 2 && name.length <= 50 },
+        { label: 'Only letters, digits and underscores (no hyphens, spaces or dots)', pass: /^[A-Za-z0-9_]*$/.test(name) },
+        { label: "Doesn't start with a digit or a double underscore", pass: /^[A-Za-z_]/.test(name) && !name.startsWith('__') },
+        { label: 'Not a Windows device name (CON, NUL, COM1, …)', pass: !WINDOWS_DEVICES.test(name) },
+        { label: 'Not a reserved project folder (venv, static, logs, …)', pass: !RESERVED_FOLDERS.includes(lower) },
+        { label: 'No file or folder with that name exists here', pass: !taken },
+        { label: 'Not a Python keyword or installed module (django, test, …)', pass: syntax && !importable },
+    ];
+}
+
+const failures = (checks) => checks.filter((c) => !c.pass);
+
+/** Suggests a name that passes every check: "nul" -> "nul_app", "my-app" -> "my_app". */
+function suggestFolderName(name) {
+    const base = toPackageName(name).replace(/^_+/, '').slice(0, 40) || 'project';
+    const candidates = [base, `${base}_app`, `${base}_project`, `my_${base}`, `${base}_site`];
+    return candidates.find((c) => !failures(checkFolderName(c)).length) ?? 'my_project';
+}
+
+/** Prints the checklist for a rejected name. */
+function showChecks(name, checks) {
+    line(`${s('red', '✖')} ${s('bold', `"${name}"`)} ${s('dim', `can't be used as the folder name (${failures(checks).length} of ${checks.length} checks failed)`)}`);
+    for (const c of checks) line(`  ${c.pass ? s('green', '✔') : s('red', '✖')} ${c.pass ? s('dim', c.label) : c.label}`);
+}
+
+if (pkg !== 'Django_Boilerplate_TailwindCSS' && !renameFlag) {
+    skip(`Project already renamed to ${pkg}/`);
+} else {
+    const suggestion = toPackageName(siteName());
+    let target = renameFlag;
+    if (!target && interactive) {
+        const matches = suggestion !== 'django_boilerplate';
+        if (await confirm(`Rename the project folder ${pkg}/ to match your site?`, matches)) {
+            target = await ask('New project name? (letters, digits, underscores)', suggestion);
+            for (let checks = checkFolderName(target); target !== pkg && failures(checks).length; checks = checkFolderName(target)) {
+                showChecks(target, checks);
+                line(s('gray', `  Enter ${pkg} to keep the current name.`));
+                target = await ask('New project name?', suggestFolderName(target));
+            }
+        }
+    }
+    if (!target || target === pkg) {
+        skip(`Keeping ${pkg}/`, 'rename later: npm run setup -- --rename <name>');
+    } else {
+        const checks = checkFolderName(target);
+        if (failures(checks).length) {
+            showChecks(target, checks);
+            die(`Can't rename the project to ${target}`, `Try: npm run setup -- --rename ${suggestFolderName(target)}`);
+        }
+        ok(`Folder name ${s('cyan', target)} passed all ${checks.length} checks`);
+        showCmd(`python manage.py renameproject ${pkg} ${target}`);
+        await run(`Renaming ${pkg}/ → ${target}/`, venv.path, ['manage.py', 'renameproject', pkg, target]);
+        skip('Updated manage.py, settings, urls, wsgi and asgi');
+    }
+}
+
+// 6. Frontend
 step('Tailwind CSS');
 await npm('Installing npm packages', ['install', '--no-audit', '--no-fund', '--loglevel=error']);
 await npm('Building static/css/tailwind.css', ['run', 'build:css', '--silent']);
 
-// 6. Database
+// 7. Database
 step('Database');
 const migrateOut = await run('Applying migrations', venv.path, ['manage.py', 'migrate', '--noinput']);
 const applied = (migrateOut.match(/Applying /g) || []).length;
 skip(applied ? `${applied} migration(s) applied` : 'Already up to date');
 
-// 7. Superuser
+// 8. Superuser
 step('Admin account');
 const hasSuperuser =
     spawnSync(

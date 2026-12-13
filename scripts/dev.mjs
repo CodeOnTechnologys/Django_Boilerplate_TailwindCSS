@@ -10,7 +10,9 @@
  * Uses the project's venv/.venv Python automatically; override with PYTHON=...
  */
 import concurrently from 'concurrently';
-import { adminPath, box, color, gradient, s, siteName, venvPython } from './ui.mjs';
+import { delimiter } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ROOT, adminPath, box, color, gradient, s, siteName, venvPython } from './ui.mjs';
 
 const addr = process.argv[2] || process.env.DJANGO_ADDR || '127.0.0.1:8000';
 const venv = venvPython();
@@ -28,7 +30,15 @@ box([
     [s('dim', 'Press'), s('white', 'Ctrl+C') + s('dim', ' to stop both processes')],
 ]);
 
-const env = { PYTHONUNBUFFERED: '1', ...(color && { FORCE_COLOR: '1' }) };
+// Put node_modules/.bin on PATH so `tailwindcss` resolves even when run as `node scripts/dev.mjs`
+// (npm does this itself). Windows spells the key "Path", so reuse whatever key exists.
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+const binDir = fileURLToPath(new URL('node_modules/.bin', ROOT));
+const env = {
+    PYTHONUNBUFFERED: '1',
+    [pathKey]: `${binDir}${delimiter}${process.env[pathKey] ?? ''}`,
+    ...(color && { FORCE_COLOR: '1' }),
+};
 const { result } = concurrently(
     [
         {

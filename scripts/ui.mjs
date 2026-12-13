@@ -68,10 +68,34 @@ export function venvPython() {
     return null;
 }
 
+/** The project package (the folder holding settings.py), read from manage.py so it survives renames. */
+export function projectPackage() {
+    try {
+        const src = readFileSync(new URL('manage.py', ROOT), 'utf8');
+        const m = src.match(/['"]([A-Za-z_]\w*)\.settings['"]/);
+        if (m) return m[1];
+    } catch {
+        /* fall through to the template's name */
+    }
+    return 'Django_Boilerplate_TailwindCSS';
+}
+
+/** Turns a display name into a valid Python package name: "termora-remote" -> "termora_remote". */
+export function toPackageName(name) {
+    const pkg = name
+        .normalize('NFKD')
+        .replace(/[^\w\s-]/g, '')
+        .trim()
+        .replace(/[\s-]+/g, '_')
+        .replace(/_+/g, '_')
+        .toLowerCase();
+    return /^[0-9]/.test(pkg) ? `_${pkg}` : pkg || 'project';
+}
+
 /** URL prefix the Django admin is mounted on, read from the project's urls.py. */
 export function adminPath() {
     try {
-        const src = readFileSync(new URL('Django_Boilerplate_TailwindCSS/urls.py', ROOT), 'utf8');
+        const src = readFileSync(new URL(`${projectPackage()}/urls.py`, ROOT), 'utf8');
         const m = src.match(/path\(\s*['"]([^'"]*)['"]\s*,\s*admin\.site\.urls/);
         if (m) return m[1];
     } catch {
@@ -83,7 +107,7 @@ export function adminPath() {
 export function siteName() {
     if (process.env.SITE_NAME) return process.env.SITE_NAME;
     try {
-        const src = readFileSync(new URL('Django_Boilerplate_TailwindCSS/local_settings.py', ROOT), 'utf8');
+        const src = readFileSync(new URL(`${projectPackage()}/local_settings.py`, ROOT), 'utf8');
         const m = src.match(/SITE_NAME\s*=\s*(?:os\.getenv\(\s*['"]SITE_NAME['"]\s*,\s*)?['"]([^'"]+)['"]/);
         if (m) return m[1];
     } catch {
