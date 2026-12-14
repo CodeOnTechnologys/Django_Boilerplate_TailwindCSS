@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * `npm run dev` — runs the Tailwind watcher and the Django dev server side by side
- * with a startup banner, badge-style timestamped log lines, colored request logs,
- * a "ready" line once both are up and a short note when they stop.
+ * `npm run dev` — runs the Tailwind watcher and the Django dev server side by side.
+ * Output: a short header with the addresses, one line per event with a time and a
+ * colored source tag, requests with a colored status pill and the response size on
+ * the right, a divider on each reload, full tracebacks, a "Ready" line once both are
+ * up, and a request summary when they stop.
  *
  * Usage:
  *   npm run dev                    # serves on 127.0.0.1:8000
@@ -16,7 +18,7 @@ import { networkInterfaces } from 'node:os';
 import { delimiter } from 'node:path';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { ROOT, adminPath, badge, box, color, g, gradient, plain, s, secs, siteName, venvPython } from './ui.mjs';
+import { ROOT, adminPath, color, g, gradient, plain, s, secs, siteName, spread, venvPython, visibleLength, width } from './ui.mjs';
 
 const addr = process.argv[2] || process.env.DJANGO_ADDR || '127.0.0.1:8000';
 const venv = venvPython();
@@ -35,30 +37,40 @@ const lan = everywhere
           .map((i) => `http://${i.address}:${port}/`)
     : [];
 
+const W = width(64, 118); // total line width used for right-aligned sizes and dividers
+/** A thin full-width line, indented like the header. */
+const rule = (tone = 'gray') => `  ${s(tone, g.h.repeat(W - 2))}`;
+const row = (label, value) => `  ${s('green', g.pointer)}  ${s('bold', label.padEnd(9))}${value}`;
+const sub = (label, value) => `  ${s('gray', g.dot)}  ${s('dim', label.padEnd(9))}${value}`;
+const pythonInfo = process.env.PYTHON
+    ? process.env.PYTHON
+    : venv
+      ? `${venv.dir}${venv.active ? ' ' + s('dim', '(active)') : ''}`
+      : s('yellow', 'system Python, no venv found (run npm run setup)');
+
 console.log();
-box(
-    [
-        [s('dim', 'Local'), s(['bold', 'cyan'], url)],
-        ...lan.slice(0, 3).map((u) => [s('dim', 'Network'), s('cyan', u)]),
-        ...(!everywhere ? [[s('dim', 'Network'), s('gray', `use ${s('white', 'npm run dev -- 0.0.0.0:' + port)} to expose`)]] : []),
-        [s('dim', 'Admin'), s('cyan', url + adminPath())],
-        null,
-        [s('dim', 'CSS'), `static_src/input.css ${s('dim', g.arrow)} static/css/tailwind.css`],
-        [s('dim', 'Python'), process.env.PYTHON ? process.env.PYTHON : venv ? (venv.active ? `${venv.dir} ${s('dim', '(active)')}` : `${venv.dir}/`) : s('yellow', 'system, no venv found (run npm run setup)')],
-        null,
-        `${s('dim', 'Press')} ${s(['bold', 'white'], 'Ctrl+C')} ${s('dim', 'to stop both processes')}`,
-    ],
-    { title: `${gradient(`${g.logo} ${siteName()}`)} ${s('dim', 'dev server')}`, labelWidth: 9 },
-);
+console.log(`  ${gradient(`${g.logo} ${siteName()}`)}  ${s('dim', 'dev server')}`);
+console.log();
+console.log(row('Local', s(['bold', 'cyan'], url)));
+for (const u of lan.slice(0, 3)) console.log(row('Network', s('cyan', u)));
+if (!everywhere) console.log(row('Network', s('dim', `use ${s('white', 'npm run dev -- 0.0.0.0:' + port)} to expose`)));
+console.log(row('Admin', s('cyan', url + adminPath())));
+console.log(sub('CSS', s('dim', `static_src/input.css ${g.arrow} static/css/tailwind.css`)));
+console.log(sub('Python', s('dim', pythonInfo)));
+console.log();
+console.log(`  ${s('dim', 'Press')} ${s('bold', 'Ctrl+C')} ${s('dim', 'to stop')}`);
+console.log(rule());
 console.log();
 
 // ── log lines ──────────────────────────────────────────────────────────────
 
 const now = () => new Date().toTimeString().slice(0, 8);
-const LABELS = [badge('css', 'bgCyan'), badge('web', 'bgGreen')];
-const SYSTEM = color ? s(['bgGray', 'white', 'bold'], ' DEV ') : '[dev]';
-const sep = s('gray', g.v);
-const print = (label, text) => console.log(`${s('gray', now())}  ${label} ${sep} ${text}`);
+/** Source tags: a colored dot and a short name; `[css]` without colors. Both are 5 wide. */
+const tag = (name, tone) => (color ? s(tone, `${g.info} ${s('bold', name)}`) : `[${name}]`);
+const LABELS = [tag('css', 'cyan'), tag('web', 'green')];
+const SYSTEM = tag('dev', 'magenta');
+const PREFIX = 8 + 2 + 5 + 2; // time, gap, tag, gap
+const print = (label, text) => console.log(`${s('gray', now())}  ${label}  ${text}`);
 
 const ready = { css: false, web: false, shown: false };
 let readyTimer = null;
@@ -73,16 +85,18 @@ function checkReady() {
 }
 
 const METHOD_COLORS = { GET: 'cyan', POST: 'magenta', PUT: 'yellow', PATCH: 'yellow', DELETE: 'red', HEAD: 'gray', OPTIONS: 'gray' };
-/** Each kind of status gets its own color: 2xx green, 304 gray, other 3xx blue, 401/403 magenta,
- *  404 red, other 4xx yellow, 5xx white on red. Errors also color the path. */
+/** Each kind of status gets its own colored pill: 2xx green, 304 gray, other 3xx blue,
+ *  401/403 magenta, 404 red, other 4xx yellow, 5xx bright white on red. Errors also color the path. */
 const statusStyle = (code) =>
-    code >= 500 ? ['bold', 'white', 'bgRed']
-    : code === 404 ? ['bold', 'red']
-    : code === 401 || code === 403 ? ['bold', 'magenta']
-    : code >= 400 ? ['bold', 'yellow']
-    : code === 304 ? ['bold', 'gray']
-    : code >= 300 ? ['bold', 'blue']
-    : ['bold', 'green'];
+    code >= 500 ? ['bold', 'whiteBright', 'bgRed']
+    : code === 404 ? ['bold', 'black', 'bgRedBright']
+    : code === 401 || code === 403 ? ['bold', 'black', 'bgMagenta']
+    : code >= 400 ? ['bold', 'black', 'bgYellow']
+    : code === 304 ? ['bold', 'black', 'bgGray']
+    : code >= 300 ? ['bold', 'black', 'bgBlue']
+    : ['bold', 'black', 'bgGreen'];
+/** Requests seen, by kind of status, for the summary when the server stops. */
+const counts = { total: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
 const pathStyle = (code) => (code >= 500 ? ['bold', 'red'] : code === 404 ? 'red' : code === 401 || code === 403 ? 'magenta' : code >= 400 ? 'yellow' : null);
 const size = (b) => (!/^\d+$/.test(b) ? '' : b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} kB`);
 
@@ -146,11 +160,13 @@ function format(name, raw) {
         const m = s(METHOD_COLORS[method] ?? 'white', method.padEnd(6));
         const n = Number(code);
         lastMessage = ''; // a new request: its log lines are never repeats of the last one's
-        const st = s(statusStyle(n), n >= 500 && color ? ` ${code} ` : code);
+        counts.total += 1;
+        counts[Math.floor(n / 100)] = (counts[Math.floor(n / 100)] ?? 0) + 1;
+        const st = s(statusStyle(n), ` ${code} `);
         const p = pathStyle(n) ? s(pathStyle(n), path) : quiet ? s('dim', path) : path;
-        // A 5xx badge has a space on each side, so it takes the gaps around it to keep paths lined up.
-        const [before, after] = n >= 500 && color ? ['', ' '] : [' ', '  '];
-        return `${m}${before}${st}${after}${p}${size(bytes) ? '  ' + s('gray', size(bytes)) : ''}`;
+        const flag = n >= 500 ? `  ${s(['bold', 'red'], `${g.fail} server error`)}` : '';
+        const left = `${m} ${st}  ${p}${flag}`;
+        return size(bytes) ? spread(left, s('gray', size(bytes)), W - PREFIX) : left;
     }
 
     if (name === 'css') {
@@ -198,7 +214,9 @@ function format(name, raw) {
         const changed = t.match(/^\* Detected change in '([^']+)'/) || t.match(/^(\S+) changed, reloading/);
         if (changed) {
             reloadAt = Date.now();
-            return `${s('magenta', g.restart)} ${s('magenta', changed[1].split(/[\\/]/).pop())} ${s('dim', 'changed, reloading')}`;
+            const file = changed[1].split(/[\\/]/).pop();
+            const text = `${s('magenta', `${g.restart} ${file}`)} ${s('dim', 'changed, reloading')}`;
+            return `${s('gray', g.h.repeat(2))} ${text} ${s('gray', g.h.repeat(Math.max(2, W - PREFIX - visibleLength(text) - 4)))}`;
         }
         if (/^\* Restarting with/.test(t)) return null;
         const pin = t.match(/^\* Debugger PIN: (\S+)/);
@@ -280,14 +298,31 @@ const { result } = concurrently(
 );
 
 const uptime = () => secs(Date.now() - started);
+/** "12 requests  10 ok  1 redirect  1 client error", leaving out kinds that didn't happen. */
+function summary() {
+    if (!counts.total) return s('dim', 'no requests');
+    const part = (n, one, many, tone) => (n ? s(tone, `${n} ${n === 1 ? one : many}`) : '');
+    return [
+        s('bold', `${counts.total} ${counts.total === 1 ? 'request' : 'requests'}`),
+        part(counts[2], 'ok', 'ok', 'green'),
+        part(counts[3], 'redirect', 'redirects', 'blue'),
+        part(counts[4], 'client error', 'client errors', 'yellow'),
+        part(counts[5], 'server error', 'server errors', ['bold', 'red']),
+    ]
+        .filter(Boolean)
+        .join(s('dim', `  ${g.dot}  `));
+}
 result.then(
     () => {
-        console.log(`\n  ${s('gray', g.stop)} ${s('bold', 'Dev server stopped')} ${s('dim', `${g.dot} ran for ${uptime()}`)}\n`);
+        console.log(`\n${rule()}`);
+        console.log(`\n  ${s('gray', g.stop)} ${s('bold', 'Dev server stopped')} ${s('dim', `${g.dot} ran for ${uptime()}`)}`);
+        console.log(`    ${summary()}\n`);
         process.exit(0);
     },
     (events) => {
         const failed = (Array.isArray(events) ? events : []).find((e) => e.exitCode !== 0 && !e.killed);
         const who = failed?.command?.name === 'web' ? 'Django' : failed?.command?.name === 'css' ? 'Tailwind' : 'A process';
+        console.log(`\n${rule('red')}`);
         console.log(`\n  ${s(['bold', 'red'], `${g.fail} ${who} stopped with an error`)} ${s('dim', `${g.dot} the other process was stopped too`)}`);
         if (failed?.command?.name === 'web' && trace.last) {
             console.log(`  ${s('yellow', g.arrow)} ${s('red', trace.last)}`);

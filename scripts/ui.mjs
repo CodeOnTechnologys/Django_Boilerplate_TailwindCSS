@@ -4,7 +4,7 @@
 //   NO_COLOR=1      no colors (https://no-color.org)
 //   FORCE_COLOR=1   colors even when output is piped
 //   UI_ASCII=1      plain ASCII symbols, for consoles that can't draw ✔ ╭ ⠋
-//   UI_UNICODE=1    Unicode symbols even where auto-detection picks ASCII
+//   UI_UNICODE=1    Unicode symbols even on the Linux text console
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,24 +23,15 @@ export const visibleLength = (t) => [...plain(t)].length;
 
 // ── symbols ────────────────────────────────────────────────────────────────
 //
-// Modern terminals (Windows Terminal, VS Code, macOS, Linux desktops) draw Unicode fine.
-// The classic Windows console (conhost) and the Linux text console often can't,
-// so they get plain ASCII instead.
+// Unicode symbols are the default everywhere, Windows included: Windows Terminal, VS Code,
+// PowerShell and cmd on Windows 10/11, macOS and Linux desktops all draw them.
+// Only the Linux text console (TERM=linux) and dumb terminals get plain ASCII.
+// If a console shows boxes or question marks instead of ✔ ╭ ⠋, set UI_ASCII=1.
 
 function detectUnicode() {
     if (env.UI_ASCII) return false;
     if (env.UI_UNICODE) return true;
-    if (process.platform !== 'win32') return env.TERM !== 'linux';
-    return (
-        Boolean(env.WT_SESSION) || // Windows Terminal
-        Boolean(env.TERMINUS_SUBLIME) ||
-        env.ConEmuTask === '{cmd::Cmder}' ||
-        env.TERM_PROGRAM === 'vscode' ||
-        env.TERM_PROGRAM === 'Terminus-Sublime' ||
-        env.TERM === 'xterm-256color' ||
-        env.TERM === 'alacritty' ||
-        env.TERMINAL_EMULATOR === 'JetBrains-JediTerm'
-    );
+    return env.TERM !== 'linux' && env.TERM !== 'dumb';
 }
 export const unicode = detectUnicode();
 
