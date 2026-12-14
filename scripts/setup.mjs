@@ -17,12 +17,19 @@
  *   -y, --yes          accept all defaults, never prompt
  *   --no-superuser     skip the superuser step
  *   --rename <name>    rename the project package without asking
+ *
+ * Output adapts to the terminal: spinners and prompts on a real terminal, plain
+ * lines in CI or when piped, no colors with NO_COLOR, ASCII symbols with UI_ASCII.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { arch, platform } from 'node:os';
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { ROOT, color, gradient, plain, projectPackage, s, siteName, toPackageName, venvPython } from './ui.mjs';
+import {
+    ROOT, animate, bar, box, clip, color, g, gradient, plain, projectPackage, s, secs, siteName, spread,
+    toPackageName, unicode, venvPython, visibleLength, width, wrap,
+} from './ui.mjs';
 
 const cwd = fileURLToPath(ROOT);
 const args = process.argv.slice(2);
@@ -35,77 +42,142 @@ const started = Date.now();
 //
 //   ┌  Let's get you set up
 //   │
-//   ◆  Python packages                         3/7 ━━━━━━──────
-//   │  ✔ Installing requirements.txt                    25.0s
-//   └  Ready in 55.2s
+//   ◆  Python packages                      step 3 of 8  ━━━━━───────
+//   │  ⠹ Installing requirements.txt   Collecting Django==5.2      4.1s
+//   │  ✔ Installing requirements.txt                              25.0s
+//   │
+//   └  Done in 55.2s
+//
+// then a summary box of every step and a box of next steps.
 
-const W = Math.max(48, Math.min(process.stdout.columns || 72, 72));
-const TOTAL = 8;
-let stepNo = 0;
+const W = width(60, 76);
+const STEPS = ['Checking tools', 'Virtual environment', 'Python packages', 'Local settings & logs', 'Project name', 'Tailwind CSS', 'Database', 'Admin account'];
+const TOTAL = STEPS.length;
 
-const rail = s('gray', '│');
-const cursor = (show) => color && process.stdout.write(show ? '\x1b[?25h' : '\x1b[?25l');
+/** One entry per step for the summary: status is 'done' (did work), 'skipped' (nothing to do) or 'warn'. */
+const steps = [];
+const warnings = [];
+const current = () => steps[steps.length - 1];
+
+const rail = s('gray', g.v);
+const cursor = (show) => animate && process.stdout.write(show ? '\x1b[?25h' : '\x1b[?25l');
 process.on('exit', () => cursor(true));
 
-/** Joins two strings with spaces so `rightText` ends at column `width`. */
-const spread = (left, rightText, width) =>
-    rightText ? left + ' '.repeat(Math.max(2, width - plain(left).length - plain(rightText).length)) + rightText : left;
-const line = (text = '', rightText = '') => console.log(text || rightText ? `${rail}  ${spread(text, rightText, W - 3)}` : rail);
-const secs = (ms) => `${(ms / 1000).toFixed(1)}s`;
+/** Prints one line on the rail; long text without a right-hand column wraps, indented. Returns the line count. */
+function line(text = '', right = '') {
+    if (!text && !right) return console.log(rail), 1;
+    if (right || visibleLength(text) <= W - 3) return console.log(`${rail}  ${spread(text, right, W - 3)}`), 1;
+    const [first, ...rest] = wrap(text, W - 3);
+    const more = rest.length ? wrap(rest.join(' '), W - 7) : [];
+    console.log(`${rail}  ${first}`);
+    for (const l of more) console.log(`${rail}    ${l}`);
+    return 1 + more.length;
+}
 
-const ok = (msg, note = '', time = '') => line(`${s('green', '✔')} ${msg}${note ? '  ' + s('dim', note) : ''}`, time && s('dim', time));
-const skip = (msg, note = '') => line(`${s('gray', '○')} ${s('dim', msg)}${note ? '  ' + s('gray', note) : ''}`);
-const warn = (msg) => line(`${s('yellow', '!')} ${s('dim', msg)}`);
+/** Moves the cursor up `n` lines, clearing each one. */
+const clearUp = (n) => process.stdout.write('\r\x1b[2K' + '\x1b[1A\r\x1b[2K'.repeat(n));
 
-function progress(n) {
-    const filled = Math.round((n / TOTAL) * 12);
-    return gradient('━'.repeat(filled)) + s('gray', '─'.repeat(12 - filled));
+function note(status, text) {
+    const st = current();
+    if (!st) return;
+    if (status === 'done' || status === 'warn') st.status = st.status === 'warn' ? 'warn' : status;
+    if (text) st.note = text;
+}
+const ok = (msg, detail = '', right = '') => {
+    line(`${s('green', g.ok)} ${msg}${detail ? '  ' + s('dim', detail) : ''}`, right && s('dim', right));
+    note('done');
+};
+const skip = (msg, detail = '') => line(`${s('gray', g.skip)} ${s('dim', msg)}${detail ? '  ' + s('gray', detail) : ''}`);
+const warn = (msg) => {
+    line(`${s('yellow', g.warn)} ${s('yellow', msg)}`);
+    warnings.push(msg);
+    note('warn');
+};
+const showCmd = (cmd) => line(`${s('magenta', g.prompt)} ${s('white', cmd)}`);
+
+function finishStep() {
+    const st = current();
+    if (st && st.ms == null) st.ms = Date.now() - st.t0;
 }
 
 function step(title) {
-    stepNo += 1;
+    finishStep();
+    steps.push({ title, status: 'skipped', note: '', t0: Date.now(), ms: null });
+    const n = steps.length;
     line();
-    console.log(spread(`${s('cyan', '◆')}  ${s('bold', title)}`, `${s('dim', `${stepNo}/${TOTAL}`)} ${progress(stepNo)}`, W));
+    const right = `${s('dim', `step ${n} of ${TOTAL}`)}  ${bar(n, TOTAL)}`;
+    console.log(spread(`${s('cyan', g.step)}  ${s('bold', title)}`, right, W));
 }
 
 function die(msg, hint, output = '') {
-    const r = s('red', '│');
+    finishStep();
+    const r = s('red', g.v);
+    const st = current();
     console.log(r);
-    console.log(`${s('red', '▲')}  ${s(['bold', 'red'], msg)}`);
-    for (const l of output.trim().split(/\r?\n/).filter(Boolean).slice(-20)) console.log(`${r}  ${s('dim', l)}`);
-    if (hint) console.log(`${r}\n${r}  ${s('yellow', '→')} ${hint}`);
-    console.log(`${s('red', '└')}  ${s('red', 'Setup failed')} ${s('dim', `after ${secs(Date.now() - started)}`)}\n`);
+    console.log(`${s('red', g.warn)}  ${s(['bold', 'red'], msg)}${st ? '  ' + s('dim', `step ${steps.length} of ${TOTAL} ${g.dot} ${st.title}`) : ''}`);
+    // The end of the command's output, wrapped to fit, with error lines highlighted.
+    const tail = plain(output)
+        .split(/\r?\n|\r/)
+        .filter((l) => l.trim())
+        .slice(-12)
+        .flatMap((l) => {
+            const bad = /error|exception|failed|not found|denied|traceback/i.test(l);
+            return wrap(l, W - 9).map((piece, i) => (i ? '  ' : '') + (bad ? s('red', piece) : s('dim', piece)));
+        })
+        .slice(-16);
+    if (tail.length) {
+        console.log(r);
+        box(tail, { title: s('red', 'Last lines of output'), tone: 'red', indent: 0, minWidth: W - 5 });
+    }
+    if (hint) console.log(`${r}\n${r}  ${s('yellow', g.arrow)} ${hint}`);
+    console.log(r);
+    console.log(`${s('red', g.railEnd)}  ${s(['bold', 'red'], 'Setup failed')} ${s('dim', `after ${secs(Date.now() - started)} ${g.dot} fix the problem and run npm run setup again`)}\n`);
     process.exit(1);
 }
 
 function cancel() {
     cursor(true);
     process.stdout.write('\n');
-    console.log(`${s('gray', '└')}  ${s('yellow', 'Setup cancelled')} ${s('dim', '— run npm run setup to pick up where you left off')}\n`);
+    console.log(`${s('gray', g.railEnd)}  ${s('yellow', 'Setup cancelled')} ${s('dim', `${g.dot} run npm run setup to pick up where you left off`)}\n`);
     process.exit(130);
 }
 
 // ── commands ───────────────────────────────────────────────────────────────
 
-/** Runs a command with a spinner on the rail; output is captured and shown only on failure. */
+/**
+ * Runs a command with a spinner on the rail. The newest output line shows dimmed next to
+ * the spinner; full output is captured and shown only on failure.
+ */
 function run(label, cmd, cmdArgs, { shell = false } = {}) {
     return new Promise((resolve) => {
         const t0 = Date.now();
-        const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
         let i = 0;
         let timer = null;
-        if (color) {
-            cursor(false);
-            timer = setInterval(() => {
-                const frame = s('cyan', frames[i++ % frames.length]);
-                process.stdout.write(`\r\x1b[2K${rail}  ${spread(`${frame} ${label}`, s('dim', secs(Date.now() - t0)), W - 3)}`);
-            }, 80);
-        }
         let output = '';
+        let latest = '';
+        if (animate) {
+            cursor(false);
+            const draw = () => {
+                const frame = s('cyan', g.spinner[i++ % g.spinner.length]);
+                const time = s('dim', secs(Date.now() - t0));
+                const room = W - 3 - visibleLength(label) - 2 - 6 - 4;
+                const activity = latest && room > 12 ? '   ' + s('gray', clip(latest, room)) : '';
+                process.stdout.write(`\r\x1b[2K${rail}  ${spread(`${frame} ${label}${activity}`, time, W - 3)}`);
+            };
+            draw();
+            timer = setInterval(draw, 80);
+        } else {
+            line(`${s('gray', g.pending)} ${label}`);
+        }
+        const collect = (d) => {
+            output += d;
+            const last = String(d).split(/\r?\n|\r/).map((l) => plain(l).trim()).filter(Boolean).pop();
+            if (last) latest = last;
+        };
         // With a shell, pass one command string (passing args alongside shell is deprecated in Node).
         const child = spawn(shell ? [cmd, ...cmdArgs].join(' ') : cmd, shell ? [] : cmdArgs, { cwd, shell, env: { ...process.env, PYTHONUNBUFFERED: '1' } });
-        child.stdout.on('data', (d) => (output += d));
-        child.stderr.on('data', (d) => (output += d));
+        child.stdout.on('data', collect);
+        child.stderr.on('data', collect);
         let finished = false;
         const done = (code, err) => {
             if (finished) return;
@@ -136,20 +208,23 @@ function npm(label, npmArgs) {
 
 // ── prompts ────────────────────────────────────────────────────────────────
 
+const answered = (question, value) => line(`${s('green', g.answered)} ${question} ${s('dim', g.dot)} ${s('cyan', value)}`);
+const hintLine = (text) => s('gray', text);
+
 /** Text prompt with an editable, pre-filled default. */
 async function ask(question, fallback) {
     if (!interactive) return fallback;
-    line(`${s('cyan', '?')} ${s('bold', question)}`);
+    const q = line(`${s('cyan', g.ask)} ${s('bold', question)}  ${hintLine('Enter to accept')}`);
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     rl.on('SIGINT', cancel);
     const answer = await new Promise((resolve) => {
-        rl.question(`${rail}  ${s('cyan', '❯')} `, resolve);
+        rl.question(`${rail}  ${s('cyan', g.pointer)} `, resolve);
         rl.write(fallback);
     });
     rl.close();
     const value = answer.trim() || fallback;
-    process.stdout.write('\x1b[2A\r\x1b[J');
-    line(`${s('green', '◇')} ${question} ${s('dim', '·')} ${s('cyan', value)}`);
+    process.stdout.write(`\x1b[${q + 1}A\r\x1b[J`);
+    answered(question, value);
     return value;
 }
 
@@ -177,10 +252,10 @@ async function confirm(question, initial = true) {
     if (!interactive) return initial;
     let value = initial;
     const render = () => {
-        const opt = (label, on) => (on ? `${s('cyan', '●')} ${label}` : s('dim', `○ ${label}`));
-        process.stdout.write(`\r\x1b[2K${rail}  ${opt('Yes', value)} ${s('gray', '/')} ${opt('No', !value)}`);
+        const opt = (label, on) => (on ? s(['bold', 'cyan'], `${g.radioOn} ${label}`) : s('dim', `${g.radioOff} ${label}`));
+        process.stdout.write(`\r\x1b[2K${rail}  ${opt('Yes', value)}   ${opt('No', !value)}   ${hintLine('y/n, arrows, Enter')}`);
     };
-    line(`${s('cyan', '?')} ${s('bold', question)}`);
+    const q = line(`${s('cyan', g.ask)} ${s('bold', question)}`);
     cursor(false);
     render();
     const result = await readKeys((key, _str, done) => {
@@ -191,8 +266,8 @@ async function confirm(question, initial = true) {
         if (['y', 'n', 'return', 'enter'].includes(key.name)) done(value);
     });
     cursor(true);
-    process.stdout.write('\r\x1b[2K\x1b[1A\r\x1b[2K');
-    line(`${s('green', '◇')} ${question} ${s('dim', '·')} ${s('cyan', result ? 'Yes' : 'No')}`);
+    clearUp(q);
+    answered(question, result ? 'Yes' : 'No');
     return result;
 }
 
@@ -203,11 +278,11 @@ async function select(question, options, initial = 0) {
     const render = (first = false) => {
         if (!first) process.stdout.write(`\x1b[${options.length}A`);
         options.forEach((o, i) => {
-            const label = i === idx ? `${s('cyan', '❯ ●')} ${s('bold', o.label)}` : `  ${s('dim', `○ ${o.label}`)}`;
+            const label = i === idx ? `${s('cyan', g.pointer)} ${s(['bold', 'cyan'], `${g.radioOn} ${o.label}`)}` : `  ${s('dim', `${g.radioOff} ${o.label}`)}`;
             process.stdout.write(`\r\x1b[2K${rail}  ${label}${o.hint ? '  ' + s('gray', o.hint) : ''}\n`);
         });
     };
-    line(`${s('cyan', '?')} ${s('bold', question)}`);
+    const q = line(`${s('cyan', g.ask)} ${s('bold', question)}  ${hintLine('arrows or 1-' + options.length + ', Enter')}`);
     cursor(false);
     render(true);
     await readKeys((key, str, done) => {
@@ -219,21 +294,31 @@ async function select(question, options, initial = 0) {
         render();
     });
     cursor(true);
-    process.stdout.write(`\x1b[${options.length + 1}A\r\x1b[J`);
-    line(`${s('green', '◇')} ${question} ${s('dim', '·')} ${s('cyan', options[idx].label)}`);
+    process.stdout.write(`\x1b[${options.length + q}A\r\x1b[J`);
+    answered(question, options[idx].label);
     return options[idx];
 }
 
 // ── intro ──────────────────────────────────────────────────────────────────
 
+const OS_NAMES = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' };
 console.log();
-console.log(`  ${gradient('◆ Django Boilerplate')}  ${s('dim', 'project setup')}`);
-console.log(`  ${s('gray', 'Python · settings · Tailwind · database')}`);
+box(
+    [
+        s('dim', 'Python, settings, Tailwind and the database in one go.'),
+        null,
+        [s('dim', 'Mode'), interactive ? 'interactive' : `no prompts ${s('dim', `(${args.includes('-y') || args.includes('--yes') ? '--yes' : 'not a terminal'})`)}`],
+        [s('dim', 'Folder'), clip(cwd.replace(/[\\/]$/, ''), W - 20)],
+        [s('dim', 'System'), `${OS_NAMES[platform()] ?? platform()} ${arch()} ${s('dim', g.dot)} Node ${process.versions.node}`],
+        [s('dim', 'Steps'), `${TOTAL} ${s('dim', `${g.dot} safe to re-run, finished steps are skipped`)}`],
+    ],
+    { title: `${gradient(`${g.logo} Django Boilerplate`)} ${s('dim', 'setup')}`, minWidth: W - 4 },
+);
 console.log();
-console.log(`${s('gray', '┌')}  ${s('bold', "Let's get you set up")}${interactive ? '' : '  ' + s('dim', '(no prompts)')}`);
+console.log(`${s('gray', g.railTop)}  ${s('bold', "Let's get you set up")}`);
 
 // 1. Toolchain
-step('Checking tools');
+step(STEPS[0]);
 ok('Node.js', '', `v${process.versions.node}`);
 
 const pyVersion = (cmd, pre = []) => {
@@ -255,31 +340,44 @@ if (venv) {
     const version = pyVersion(venv.path);
     if (!version) die(`The virtualenv in ${venv.dir} is broken`, `Delete ${venv.dir} and re-run npm run setup to recreate it.`);
     ok('Python', venv.active ? `${venv.dir} (active)` : `${venv.dir}/`, `v${version}`);
+    note('done', `Node ${process.versions.node}, Python ${version}`);
 } else if (sysPython) {
     const [maj, min] = sysPython.version.split('.').map(Number);
     if (maj < 3 || (maj === 3 && min < 10)) die(`Python ${sysPython.version} is too old`, 'Install Python 3.10 or newer (3.12 recommended).');
     ok('Python', 'system', `v${sysPython.version}`);
+    note('done', `Node ${process.versions.node}, Python ${sysPython.version}`);
 } else {
     die('Python was not found', 'Install Python 3.12 from https://www.python.org/ and re-run npm run setup.');
 }
 
 // 2. Virtualenv
-step('Virtual environment');
+step(STEPS[1]);
 if (venv) {
     skip(venv.active ? `Using active virtualenv ${venv.dir}` : `Using existing ${venv.dir}/`);
+    note('skipped', `using ${venv.active ? venv.dir : venv.dir + '/'}`);
 } else {
     await run('Creating venv/', sysPython.cmd, [...sysPython.pre, '-m', 'venv', 'venv']);
     venv = venvPython();
     if (!venv) die('venv/ was created but its Python could not be found');
+    note('done', 'created venv/');
 }
 
 // 3. Python packages
-step('Python packages');
+step(STEPS[2]);
 await run('Upgrading pip', venv.path, ['-m', 'pip', 'install', '--upgrade', 'pip', '-q', '--disable-pip-version-check']);
-await run('Installing requirements.txt', venv.path, ['-m', 'pip', 'install', '-r', 'requirements.txt', '-q', '--disable-pip-version-check']);
+await run('Installing requirements.txt', venv.path, ['-m', 'pip', 'install', '-r', 'requirements.txt', '--disable-pip-version-check']);
+{
+    let count = 0;
+    try {
+        count = readFileSync(new URL('requirements.txt', ROOT), 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length;
+    } catch {
+        /* the install above already succeeded */
+    }
+    note('done', count ? `${count} packages from requirements.txt` : 'requirements.txt installed');
+}
 
 // 4. Local settings
-step('Local settings & logs');
+step(STEPS[3]);
 
 // Each step shows the manual command for the user's OS, then does the work portably.
 const win = (p) => p.replace(/\//g, '\\');
@@ -291,14 +389,14 @@ const systems = [
 const detected = Math.max(0, systems.findIndex((o) => o.id === process.platform));
 systems[detected].hint = '(detected)';
 let os = systems[detected];
-const showCmd = (cmd) => line(`${s('magenta', '$')} ${s('white', cmd)}`);
 
 if (existsSync(new URL(SETTINGS, ROOT))) {
     skip('local_settings.py already exists', 'left untouched');
+    note('skipped', 'local_settings.py kept');
 } else {
     const name = await ask('What is your site called?', 'Django Boilerplate');
     os = await select('Which OS are you on?', systems, detected);
-    line(s('gray', `${os.label} · ${os.shell}`));
+    line(s('gray', `${os.label} ${g.dot} ${os.shell}`));
     showCmd(os.copy);
 
     copyFileSync(new URL(EXAMPLE, ROOT), new URL(SETTINGS, ROOT));
@@ -308,7 +406,8 @@ if (existsSync(new URL(SETTINGS, ROOT))) {
         writeFileSync(file, readFileSync(file, 'utf8').replace("'SITE_NAME', 'Django Boilerplate'", `'SITE_NAME', '${safe}'`));
     }
     ok('Created local_settings.py', `SITE_NAME = ${name}`);
-    warn('Email settings are placeholders — edit local_settings.py to send mail');
+    warn('Email settings are placeholders, edit local_settings.py to send mail');
+    note('warn', 'created, email not set up yet');
 }
 
 if (existsSync(new URL('logs/', ROOT))) {
@@ -317,10 +416,11 @@ if (existsSync(new URL('logs/', ROOT))) {
     showCmd(os.mkdir);
     mkdirSync(new URL('logs/', ROOT), { recursive: true });
     ok('Created logs/', 'debug.log and warnings.log are written here');
+    if (!current().note) note('done', 'created logs/');
 }
 
 // 5. Project name
-step('Project name');
+step(STEPS[4]);
 const pkg = projectPackage();
 const renameFlag = args.includes('--rename') ? args[args.indexOf('--rename') + 1] : undefined;
 
@@ -370,12 +470,14 @@ function suggestFolderName(name) {
 
 /** Prints the checklist for a rejected name. */
 function showChecks(name, checks) {
-    line(`${s('red', '✖')} ${s('bold', `"${name}"`)} ${s('dim', `can't be used as the folder name (${failures(checks).length} of ${checks.length} checks failed)`)}`);
-    for (const c of checks) line(`  ${c.pass ? s('green', '✔') : s('red', '✖')} ${c.pass ? s('dim', c.label) : c.label}`);
+    const text = (t) => (unicode ? t : t.replace(/–/g, '-').replace(/…/g, '...'));
+    line(`${s('red', g.fail)} ${s('bold', `"${name}"`)} ${s('dim', `can't be used as the folder name (${failures(checks).length} of ${checks.length} checks failed)`)}`);
+    for (const c of checks) line(`  ${c.pass ? s('green', g.ok) : s('red', g.fail)} ${c.pass ? s('dim', text(c.label)) : text(c.label)}`);
 }
 
 if (pkg !== 'Django_Boilerplate_TailwindCSS' && !renameFlag) {
     skip(`Project already renamed to ${pkg}/`);
+    note('skipped', `already ${pkg}/`);
 } else {
     const suggestion = toPackageName(siteName());
     let target = renameFlag;
@@ -392,6 +494,7 @@ if (pkg !== 'Django_Boilerplate_TailwindCSS' && !renameFlag) {
     }
     if (!target || target === pkg) {
         skip(`Keeping ${pkg}/`, 'rename later: npm run setup -- --rename <name>');
+        note('skipped', 'kept the current name');
     } else {
         const checks = checkFolderName(target);
         if (failures(checks).length) {
@@ -400,24 +503,28 @@ if (pkg !== 'Django_Boilerplate_TailwindCSS' && !renameFlag) {
         }
         ok(`Folder name ${s('cyan', target)} passed all ${checks.length} checks`);
         showCmd(`python manage.py renameproject ${pkg} ${target}`);
-        await run(`Renaming ${pkg}/ → ${target}/`, venv.path, ['manage.py', 'renameproject', pkg, target]);
+        await run(`Renaming ${pkg}/ ${g.arrow} ${target}/`, venv.path, ['manage.py', 'renameproject', pkg, target]);
         skip('Updated manage.py, settings, urls, wsgi and asgi');
+        note('done', `renamed to ${target}/`);
     }
 }
 
 // 6. Frontend
-step('Tailwind CSS');
+step(STEPS[5]);
 await npm('Installing npm packages', ['install', '--no-audit', '--no-fund', '--loglevel=error']);
 await npm('Building static/css/tailwind.css', ['run', 'build:css', '--silent']);
+note('done', 'built static/css/tailwind.css');
 
 // 7. Database
-step('Database');
+step(STEPS[6]);
 const migrateOut = await run('Applying migrations', venv.path, ['manage.py', 'migrate', '--noinput']);
 const applied = (migrateOut.match(/Applying /g) || []).length;
 skip(applied ? `${applied} migration(s) applied` : 'Already up to date');
+note('done', applied ? `${applied} migration(s) applied` : 'already up to date');
+if (!applied) current().status = 'skipped';
 
 // 8. Superuser
-step('Admin account');
+step(STEPS[7]);
 const hasSuperuser =
     spawnSync(
         venv.path,
@@ -428,31 +535,68 @@ const hasSuperuser =
 const later = 'run: python manage.py createsuperuser';
 if (hasSuperuser) {
     skip('A superuser already exists');
+    note('skipped', 'a superuser already exists');
 } else if (args.includes('--no-superuser') || !interactive) {
     skip('Skipped', later);
+    note('skipped', 'none yet, see createsuperuser');
 } else if (await confirm('Create a superuser now?')) {
     line();
     const r = spawnSync(venv.path, ['manage.py', 'createsuperuser'], { cwd, stdio: 'inherit' });
     line();
-    r.status === 0 ? ok('Superuser created') : skip('Superuser not created', later);
+    if (r.status === 0) {
+        ok('Superuser created');
+        note('done', 'superuser created');
+    } else {
+        skip('Superuser not created', later);
+        note('skipped', 'none yet, see createsuperuser');
+    }
 } else {
     skip('Skipped', later);
+    note('skipped', 'none yet, see createsuperuser');
 }
+finishStep();
 
 // ── outro ──────────────────────────────────────────────────────────────────
 
-const activate = process.platform === 'win32' ? `${venv.dir}\\Scripts\\activate` : `source ${venv.dir}/bin/activate`;
+const total = secs(Date.now() - started);
 line();
-console.log(`${s('gray', '└')}  ${s(['bold', 'green'], '✔ Ready')} ${s('dim', `in ${secs(Date.now() - started)}`)}`);
+console.log(`${s('gray', g.railEnd)}  ${s(['bold', 'green'], `${g.ok} Ready`)} ${s('dim', `${g.dot} all ${TOTAL} steps finished in ${total}`)}`);
 console.log();
-console.log(`   ${s('bold', 'Next steps')}`);
+
+// Summary of every step: what happened and how long it took.
+const icon = { done: s('green', g.ok), skipped: s('gray', g.skip), warn: s('yellow', g.warn) };
+const titleCol = Math.max(...steps.map((st) => st.title.length)) + 3;
+const noteCol = W - 8 - 3 - titleCol - 8;
+box(
+    steps.map((st) => {
+        const title = st.status === 'skipped' ? s('dim', st.title) : st.title;
+        const left = `${icon[st.status]}  ${title}${' '.repeat(titleCol - st.title.length)}${s('dim', clip(st.note, noteCol))}`;
+        return spread(left, s('dim', secs(st.ms ?? 0)), W - 8);
+    }),
+    {
+        title: `${s(['bold', 'green'], 'Setup complete')} ${s('dim', `${g.dot} ${total}`)}`,
+        tone: 'green',
+        minWidth: W - 4,
+    },
+);
+
+if (warnings.length) {
+    console.log();
+    for (const w of warnings) console.log(`  ${s('yellow', g.warn)} ${s('yellow', w)}`);
+}
+
+const activate = process.platform === 'win32' ? `${venv.dir}\\Scripts\\activate` : `source ${venv.dir}/bin/activate`;
 const next = [
     ['npm run dev', 'start Django + Tailwind'],
     ['http://127.0.0.1:8000/', 'open the site'],
     [activate, 'for manage.py commands'],
 ];
 const col = Math.max(...next.map(([c]) => c.length)) + 3;
-next.forEach(([cmd, desc], i) => console.log(`   ${gradient(String(i + 1))}  ${s('cyan', cmd.padEnd(col))}${s('dim', desc)}`));
+console.log();
+box(
+    next.map(([cmd, desc], i) => `${gradient(String(i + 1))}  ${s(['bold', 'cyan'], cmd.padEnd(col))}${s('dim', desc)}`),
+    { title: s('bold', 'Next steps'), minWidth: W - 4 },
+);
 console.log();
 
 // Exit explicitly: raw-mode keyboard input can otherwise keep the process alive.
