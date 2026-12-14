@@ -5,6 +5,7 @@
 //   FORCE_COLOR=1   colors even when output is piped
 //   UI_ASCII=1      plain ASCII symbols, for consoles that can't draw ✔ ╭ ⠋
 //   UI_UNICODE=1    Unicode symbols even on the Linux text console
+//   UI_ANIMATE=0    no live redraws (spinners, the dev status bar) even on a terminal
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +15,12 @@ export const ROOT = new URL('../', import.meta.url);
 const env = process.env;
 const out = process.stdout;
 
+/** True for CI=1 / CI=true, false for an unset, empty, "0" or "false" CI variable. */
+const isCI = Boolean(env.CI) && !/^(0|false)$/i.test(env.CI);
+
 export const color = Boolean(out.isTTY || env.FORCE_COLOR) && !env.NO_COLOR && env.FORCE_COLOR !== '0';
 /** Live redraws (spinners, cursor moves) only on a real terminal, never in CI logs or pipes. */
-export const animate = Boolean(out.isTTY) && !env.CI && env.TERM !== 'dumb';
+export const animate = Boolean(out.isTTY) && !isCI && env.TERM !== 'dumb' && env.UI_ANIMATE !== '0';
 export const s = (fmt, text) => (color ? styleText(fmt, String(text), { validateStream: false }) : String(text));
 export const plain = (t) => String(t).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 export const visibleLength = (t) => [...plain(t)].length;
@@ -40,12 +44,17 @@ const UNICODE = {
     pointer: '❯', radioOn: '●', radioOff: '○', arrow: '→', dot: '·', prompt: '$', restart: '↻', stop: '■', ellipsis: '…',
     barOn: '━', barOff: '─', h: '─', v: '│', tl: '╭', tr: '╮', bl: '╰', br: '╯', railTop: '┌', railEnd: '└',
     spinner: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
+    // dev dashboard
+    idle: '◌', live: '●', traffic: '↕', spark: '✦', sub: '↳', times: '×', bullet: '◇',
+    blocks: ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'],
 };
 const ASCII = {
     logo: '*', step: '>', ok: '+', fail: 'x', warn: '!', info: '*', skip: 'o', pending: '.', ask: '?', answered: '*',
     pointer: '>', radioOn: '(*)', radioOff: '( )', arrow: '->', dot: '-', prompt: '$', restart: '~', stop: '#', ellipsis: '~',
     barOn: '#', barOff: '-', h: '-', v: '|', tl: '+', tr: '+', bl: '+', br: '+', railTop: '+', railEnd: '+',
     spinner: ['|', '/', '-', '\\'],
+    idle: 'o', live: '*', traffic: '#', spark: '*', sub: '`-', times: 'x', bullet: '-',
+    blocks: ['_', '.', '.', ':', ':', '=', '#', '#'],
 };
 /** The symbol set in use: Unicode, or the ASCII fallback. */
 export const g = unicode ? UNICODE : ASCII;
@@ -75,11 +84,54 @@ export const CYAN = [34, 211, 238];
 export function gradient(text, from = PURPLE, to = CYAN) {
     if (!color) return text;
     if (depth < 8) return styleText(['bold', 'magenta'], text, { validateStream: false });
-    const chars = [...text];
-    const n = Math.max(chars.length - 1, 1);
-    const painted = chars.map((c, i) => fg(from.map((f, k) => Math.round(f + (to[k] - f) * (i / n)))) + c);
-    return `\x1b[1m${painted.join('')}\x1b[39m\x1b[22m`;
+    return `\x1b[1m${paint(text, from, to)}\x1b[22m`;
 }
+
+/** The color `t` (0…1) of the way from `from` to `to`. */
+export const mix = (t, from = PURPLE, to = CYAN) => from.map((f, k) => Math.round(f + (to[k] - f) * Math.min(1, Math.max(0, t))));
+
+/**
+ * Paints each character of `text` with the gradient color for its column, where the text
+ * starts at column `start` of a `span`-column line. Lets borders and the title they surround
+ * share one continuous gradient. Not bold. Magenta / cyan halves on 16-color terminals.
+ */
+export function paint(text, from = PURPLE, to = CYAN, start = 0, span = 0) {
+    if (!color) return text;
+    const chars = [...text];
+    const n = Math.max((span || chars.length) - 1, 1);
+    if (depth < 8) {
+        return chars.map((c, i) => styleText((start + i) / n < 0.5 ? 'magenta' : 'cyan', c, { validateStream: false })).join('');
+    }
+    return chars.map((c, i) => (c === ' ' ? c : fg(mix((start + i) / n, from, to)) + c)).join('') + '\x1b[39m';
+}
+
+/** Colors text with one RGB color (nearest named color on 16-color terminals). */
+export function tint(text, rgb, fallback = 'white') {
+    if (!color) return String(text);
+    if (depth < 8) return styleText(fallback, String(text), { validateStream: false });
+    return `${fg(rgb)}${text}\x1b[39m`;
+}
+
+/** Current terminal width (80 when unknown, e.g. piped). */
+export const columns = (stream = out) => stream.columns || 80;
+
+/** A tiny bar chart, one block per value: ▁▂▅▇. Values are scaled to the largest one. */
+export function sparkline(values) {
+    const top = Math.max(...values, 0);
+    return values.map((v) => (v <= 0 ? g.blocks[0] : g.blocks[Math.min(7, Math.max(1, Math.ceil((v / top) * 7)))])).join('');
+}
+
+/** Durations for the dev dashboard: 84ms, 1.4s, 3m 12s, 1h 04m. */
+export function duration(ms) {
+    if (ms == null || !Number.isFinite(ms)) return '';
+    if (ms < 1000) return `${Math.round(ms)}ms`;
+    if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+    if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}s`;
+    return `${Math.floor(ms / 3_600_000)}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0')}m`;
+}
+
+/** "1 request" / "3 requests". */
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A small colored label like ` WEB `; plain `[web]` without colors. */
 export function badge(text, bg = 'bgCyan') {
@@ -161,6 +213,59 @@ export function box(rows, { title = '', tone = 'gray', labelWidth = 8, minWidth 
     console.log(pad + top);
     for (const l of lines) console.log(`${pad}${edge(g.v)}  ${l}${' '.repeat(Math.max(0, inner - 2 - visibleLength(l)))}${edge(g.v)}`);
     console.log(pad + edge(g.bl + g.h.repeat(inner) + g.br));
+}
+
+/**
+ * Builds a rounded panel and returns its lines (print them yourself). Unlike box(), the
+ * border can carry a purple → cyan gradient, text in both the top and bottom border, and
+ * long rows wrap to fit `maxWidth`.
+ *
+ *   rows      strings, [label, value] pairs, or null for a blank line
+ *   title     text set into the top border on the left; `right` on the right
+ *   footer    text set into the bottom border on the left; `footerRight` on the right
+ *   tone      'gradient' (default) or a styleText color for the border: 'red', 'gray', …
+ *   width     minimum inner width; maxWidth caps it (rows wrap)
+ */
+export function panel(rows, { title = '', right = '', footer = '', footerRight = '', tone = 'gradient', labelWidth = 11, width: minInner = 0, maxWidth = 0, indent = 2 } = {}) {
+    const cap = maxWidth ? Math.max(24, maxWidth - indent - 2) : Infinity; // widest inner width allowed
+    const room = cap - 4; // text room inside "│  text  │"
+    const lines = [];
+    for (const r of rows) {
+        if (!r) lines.push('');
+        else if (!Array.isArray(r) || r.length === 1) lines.push(...wrap(Array.isArray(r) ? r[0] : r, room));
+        else {
+            const [first, ...rest] = wrap(r[1], Math.max(8, room - labelWidth));
+            lines.push(`${r[0]}${' '.repeat(Math.max(1, labelWidth - visibleLength(r[0])))}${first}`);
+            for (const l of rest) lines.push(' '.repeat(labelWidth) + l);
+        }
+    }
+    const label = (a, b) => (a || b ? visibleLength(a) + visibleLength(b) + (a ? 3 : 1) + (b ? 3 : 1) + 2 : 0);
+    const inner = Math.min(cap, Math.max(minInner, label(title, right), label(footer, footerRight), ...lines.map((l) => visibleLength(l) + 4)));
+    const span = inner + 2;
+    const edge = (text, col) => (tone === 'gradient' ? paint(text, PURPLE, CYAN, col, span) : s(tone, text));
+    /** One border line: corner, optional left text, rule, optional right text, corner. */
+    const border = (l, left, rightText, r) => {
+        const a = left ? `${l}${g.h} ` : l;
+        const b = left ? ' ' : '';
+        const c = rightText ? ` ` : '';
+        const d = rightText ? ` ${g.h}${r}` : r;
+        const used = visibleLength(a) + visibleLength(left) + b.length + c.length + visibleLength(rightText) + visibleLength(d);
+        const fill = g.h.repeat(Math.max(1, span - used));
+        let col = 0;
+        let outLine = '';
+        for (const [part, isEdge] of [[a, 1], [left, 0], [b, 0], [fill, 1], [c, 0], [rightText, 0], [d, 1]]) {
+            if (!part) continue;
+            outLine += isEdge ? edge(part, col) : part;
+            col += visibleLength(part);
+        }
+        return outLine;
+    };
+    const pad = ' '.repeat(indent);
+    const body = lines.map((l) => {
+        const text = visibleLength(l) > inner - 4 ? clip(l, inner - 4) : l;
+        return `${pad}${edge(g.v, 0)}  ${text}${' '.repeat(Math.max(0, inner - 2 - visibleLength(text)))}${edge(g.v, span - 1)}`;
+    });
+    return [pad + border(g.tl, title, right, g.tr), ...body, pad + border(g.bl, footer, footerRight, g.br)];
 }
 
 // ── project helpers ────────────────────────────────────────────────────────

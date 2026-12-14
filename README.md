@@ -138,6 +138,7 @@ corrected name that passes, such as `nul` → `nul_app` or `my-app` → `my_app`
 | `npm run dev` | Django dev server + Tailwind watcher in one terminal |
 | `npm run build:css` | One-off minified Tailwind build |
 | `npm run watch:css` | Rebuild Tailwind on every save |
+| `npm test` | Tests for the npm scripts (Django's own tests: `python manage.py test`) |
 
 The scripts live in [`scripts/`](scripts/) and only depend on Node.js itself
 (plus `concurrently` for `npm run dev`).
@@ -230,31 +231,114 @@ Run Django and the Tailwind watcher together in one terminal:
 npm run dev
 ```
 
-It prints a banner with the local and admin URLs, then streams both
-processes with timestamped, labelled output. Stopping one (or pressing
-Ctrl+C) stops both.
+Before starting anything it checks your setup: it finds Python, makes sure
+Django, django-extensions and the Tailwind CLI are installed, and checks that
+the port is free. If something is missing, it tells you what and how to fix it.
+
+Then it shows a startup panel and streams both processes with timestamped,
+labelled output. Pressing Ctrl+C stops both. If one of them stops, the other
+is stopped too and you get an explanation.
 
 ```text
-  ╭─────────────────────────────────────────────────────────╮
-  │  ◆ Django Boilerplate dev server                        │
-  │                                                         │
-  │  Local  http://127.0.0.1:8000/                          │
-  │  Admin  http://127.0.0.1:8000/management/               │
-  │  CSS    static_src/input.css → static/css/tailwind.css  │
-  │  Python venv/                                           │
-  │                                                         │
-  │  Press  Ctrl+C to stop both processes                   │
-  ╰─────────────────────────────────────────────────────────╯
+  ╭─ ◆ Django Boilerplate ───────────────────────────── Developer Studio ─╮
+  │                                                                       │
+  │  →  Local     http://127.0.0.1:8000/                                  │
+  │  →  Network   use npm run dev -- 0.0.0.0:8000 to expose               │
+  │  →  Admin     http://127.0.0.1:8000/management/                       │
+  │                                                                       │
+  │  ◇  Python    3.12.7 · venv                                           │
+  │  ◇  Django    5.2.20 · runserver_plus · auto-reload                   │
+  │  ◇  Tailwind  v4.3.5 · static_src/input.css → static/css/tailwind.css │
+  │                                                                       │
+  ╰─ press Ctrl+C to stop ───────────────────────────────── node 24.18.0 ─╯
 
-00:42:45  CSS  │ Done in 76ms
-00:42:45  WEB  │  * Running on http://127.0.0.1:8000
+10:41:56  ● css  ✔ CSS built in 81ms
+10:41:56  ● web  ✔ System checks passed
+10:41:56  ● web  ✔ Django 5.2.20 serving at http://127.0.0.1:8000/
+10:41:57  ● dev  ✔ Ready in 1.2s  →  http://127.0.0.1:8000/
+10:41:57  ● web  GET     200   / ×4
+10:41:57  ● web  GET     404   /nope
+10:42:09  ● web  ── ↻ views.py changed, reloading ─────────────────────────
+10:42:10  ● web  ✔ Reloaded in 468ms
+ ◆ dev │ ● Django running │ ● CSS built 81ms │ ↕ 5 ▁▁▁▃█ │ 2xx 4  4xx 1 │ GET 5 │ ✖ 0 ▲ 0 │ ↻ 1  ✦ 0 │ up 14s
 ```
+
+The startup panel lists the local, network and admin URLs, your Python
+environment and the Django and Tailwind versions. After it:
+
+- **Log lines** have a time and a source (`css`, `web`, `dev`). Each request
+  gets a colored status. In tracebacks, lines from your own files are
+  highlighted and lines from libraries are dimmed. If Django stops, the error
+  is repeated at the end. The same line printed several times in a row is
+  shown once with a count (`×4`). Each reload is marked with a divider line.
+- **The status bar** (last line, real terminals only) shows whether Django and
+  the CSS build are up, the request count, a one-minute activity graph,
+  counts by status and by method, errors and warnings, reloads, CSS rebuilds
+  and uptime. On narrow terminals it leaves out the less important parts. It
+  never appears in CI or when output is piped. Turn it off with `UI_ANIMATE=0`.
+- **A session summary** is printed when the server stops: how long startup
+  took, request and status counts, reloads, CSS builds, and how many errors
+  and warnings there were.
+- **Typed input goes to Django**, so `breakpoint()` / `pdb` prompts work
+  inside `npm run dev`. Start a line with `css:` to send it to Tailwind
+  instead.
 
 | Option | Effect |
 | --- | --- |
-| `npm run dev -- 0.0.0.0:9000` | Serve on a different address/port (or set `DJANGO_ADDR`) |
-| `PYTHON=python3 npm run dev` | Use a specific Python instead of the auto-detected `venv/` |
+| `npm run dev -- 9000` | Serve on another port (on 127.0.0.1) |
+| `npm run dev -- 0.0.0.0:9000` | Serve on your network too (or set `DJANGO_ADDR`) |
+| `npm run dev -- [::1]:8000` | IPv6 (`[::]:8000` for every IPv6 interface) |
+| `npm run dev -- --help` | Show all options |
+| `PYTHON=python3 npm run dev` | Use a specific Python instead of the auto-detected venv (`PYTHON="py -3"` works too) |
 | `NO_COLOR=1` / `FORCE_COLOR=1` | Turn terminal colors off / force them on |
+| `UI_ASCII=1` | ASCII symbols, for consoles that show `?` or boxes instead of `✔ ╭ ●` |
+| `UI_ANIMATE=0` | No live status bar |
+
+Python is picked in this order: `PYTHON`, then the activated virtualenv
+(`VIRTUAL_ENV`), then `venv/`, `.venv/` or `env/` in the project, then the
+system Python (`python` / `py -3` on Windows, `python3` / `python` elsewhere).
+
+Addresses are checked before anything starts, and the processes are started
+without a shell. Values like `8000;calc` are rejected and can't run commands.
+
+The code is split into small modules in [`scripts/dev/`](scripts/dev/):
+
+| Module | Job |
+| --- | --- |
+| `address.mjs` | parses and validates the address (IPv4, IPv6, host names) and builds the URLs |
+| `preflight.mjs` | finds Python and the Tailwind CLI, checks packages and the port |
+| `exec.mjs` | starts programs without a shell (and quotes `.cmd`/`.bat` Pythons safely) |
+| `supervisor.mjs` | runs both processes with `concurrently`, tracks exits, stops the whole process tree |
+| `lines.mjs` | turns output chunks into lines (UTF-8 safe, `\r\n`, prompts without a newline) |
+| `parser.mjs` | sorts lines into requests, tracebacks, reloads, builds, … |
+| `stats.mjs` | session counters |
+| `render.mjs` | draws the panels, log lines and status bar |
+| `terminal.mjs` | writes output and keeps the status bar pinned |
+
+Run `npm test` to check them. The end-to-end tests start Django for real
+(they are skipped when the project's Python can't import Django).
+
+#### Upgrading from the previous `npm run dev`
+
+Nothing changes in how you run it. `npm run dev`, `npm run dev -- <addr>`,
+`DJANGO_ADDR`, `PYTHON`, `NO_COLOR`, `FORCE_COLOR` and `UI_ASCII` work as
+before. A few things behave differently:
+
+- **The address is checked first.** An invalid one exits with code 2 and an
+  explanation. Before, it was passed straight to Django. A host without a port
+  (`0.0.0.0`) now uses port 8000, where Django used to reject it.
+- **`PYTHON` is a command, not a shell snippet.** Quotes group words
+  (`PYTHON="py -3"`, or a quoted path with spaces). Shell syntax such as `&&`,
+  pipes or `$VARS` is not interpreted any more.
+- **Tailwind runs as `node node_modules/@tailwindcss/cli/...`** rather than the
+  `tailwindcss` shim on `PATH`. The CLI and its options are the same.
+- **Typed input goes to Django** (it used to go to Tailwind).
+- **Exit codes:** 0 after Ctrl+C or a clean stop, 1 when a process fails or a
+  check fails, 2 for invalid arguments.
+- **`npm test`** now runs the script tests. It used to be a placeholder that
+  always failed.
+- **New switch:** `UI_ANIMATE=0`. In `CI`, `CI=false` / `CI=0` now count as
+  "not CI".
 
 Or run them separately:
 
