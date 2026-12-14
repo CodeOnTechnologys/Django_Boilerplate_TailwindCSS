@@ -73,7 +73,17 @@ function checkReady() {
 }
 
 const METHOD_COLORS = { GET: 'cyan', POST: 'magenta', PUT: 'yellow', PATCH: 'yellow', DELETE: 'red', HEAD: 'gray', OPTIONS: 'gray' };
-const statusColor = (code) => (code >= 500 ? 'red' : code >= 400 ? 'yellow' : code >= 300 ? 'cyan' : 'green');
+/** Each kind of status gets its own color: 2xx green, 304 gray, other 3xx blue, 401/403 magenta,
+ *  404 red, other 4xx yellow, 5xx white on red. Errors also color the path. */
+const statusStyle = (code) =>
+    code >= 500 ? ['bold', 'white', 'bgRed']
+    : code === 404 ? ['bold', 'red']
+    : code === 401 || code === 403 ? ['bold', 'magenta']
+    : code >= 400 ? ['bold', 'yellow']
+    : code === 304 ? ['bold', 'gray']
+    : code >= 300 ? ['bold', 'blue']
+    : ['bold', 'green'];
+const pathStyle = (code) => (code >= 500 ? ['bold', 'red'] : code === 404 ? 'red' : code === 401 || code === 403 ? 'magenta' : code >= 400 ? 'yellow' : null);
 const size = (b) => (!/^\d+$/.test(b) ? '' : b < 1024 ? `${b} B` : `${(b / 1024).toFixed(1)} kB`);
 
 /** Request log line from Werkzeug (runserver_plus) or Django's runserver. */
@@ -134,9 +144,13 @@ function format(name, raw) {
         const [, method, path, code, bytes] = req;
         const quiet = /^\/(static|media)\/|^\/favicon\.ico/.test(path);
         const m = s(METHOD_COLORS[method] ?? 'white', method.padEnd(6));
-        const st = s(['bold', statusColor(Number(code))], code);
-        const p = quiet ? s('dim', path) : path;
-        return `${m} ${st}  ${p}${size(bytes) ? '  ' + s('gray', size(bytes)) : ''}`;
+        const n = Number(code);
+        lastMessage = ''; // a new request: its log lines are never repeats of the last one's
+        const st = s(statusStyle(n), n >= 500 && color ? ` ${code} ` : code);
+        const p = pathStyle(n) ? s(pathStyle(n), path) : quiet ? s('dim', path) : path;
+        // A 5xx badge has a space on each side, so it takes the gaps around it to keep paths lined up.
+        const [before, after] = n >= 500 && color ? ['', ' '] : [' ', '  '];
+        return `${m}${before}${st}${after}${p}${size(bytes) ? '  ' + s('gray', size(bytes)) : ''}`;
     }
 
     if (name === 'css') {
@@ -155,11 +169,13 @@ function format(name, raw) {
         const log = t.match(PYLOG);
         if (log) {
             const [, level, message] = log;
+            // Django and the project's logging can both print the same line; show it once.
+            if (message === lastMessage) return null;
             if (level === 'ERROR' || level === 'CRITICAL') {
-                lastMessage = '';
-                return `${s('red', g.fail)} ${s(['bold', 'red'], message)}`; // errors are never hidden
+                lastMessage = message;
+                return `${s('red', g.fail)} ${s(['bold', 'red'], message)}`;
             }
-            if (/^Not Found: /.test(message) || message === lastMessage) return null;
+            if (/^Not Found: /.test(message)) return null;
             lastMessage = message;
             if (level === 'WARNING') return `${s('yellow', g.warn)} ${s('yellow', message)}`;
             return s('dim', message);
@@ -190,7 +206,7 @@ function format(name, raw) {
     }
 
     if (/^(Forbidden|Bad Request|Unauthorized|Method Not Allowed)\b/.test(t)) return `${s('yellow', g.warn)} ${s('yellow', t)}`;
-    if (/^Internal Server Error\b/.test(t)) return `${s('red', g.fail)} ${s(['bold', 'red'], t)}`;
+    if (/^(Internal Server Error|Service Unavailable|Bad Gateway|Gateway Timeout|Not Implemented)\b/.test(t)) return `${s('red', g.fail)} ${s(['bold', 'red'], t)}`;
     if (/^Traceback \(most recent call last\)|^\w*(Error|Exception)\b|^error\b/i.test(t)) return s('red', text);
     if (/^warning\b|\bWARNING\b/.test(t)) return s('yellow', text);
     return raw.replace(/\r/g, '').trimEnd();
