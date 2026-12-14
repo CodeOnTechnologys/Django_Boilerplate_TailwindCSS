@@ -99,12 +99,35 @@ let djangoVersion = '';
 let starts = 0;
 let reloadAt = 0;
 let lastMessage = '';
+/** Inside a Python traceback: library frames are dimmed, your own files stay bright. */
+const trace = { on: false, quiet: false, last: '' };
+const LIBRARY = /[\\/](site-packages|dist-packages|lib[\\/]python[\d.]*|Python\d*[\\/]Lib)[\\/]|^<frozen /;
 
 /** Restyles well-known lines, hides startup noise; anything else passes through unchanged. */
 function format(name, raw) {
     const text = plain(raw).trimEnd();
     const t = text.trim();
     if (!t) return null;
+
+    // Tracebacks always print in full: every frame, then the error itself in bold red.
+    if (name === 'web' && /^Traceback \(most recent call last\)/.test(t)) {
+        trace.on = true;
+        trace.quiet = false;
+        lastMessage = '';
+        return s(['bold', 'red'], t);
+    }
+    if (name === 'web' && trace.on) {
+        if (/^\s/.test(text) || /^\^+$/.test(t)) {
+            const frame = t.match(/^File "([^"]+)"/);
+            if (frame) trace.quiet = LIBRARY.test(frame[1]);
+            return trace.quiet ? s('dim', text) : frame ? s('white', text) : text;
+        }
+        if (/^(During handling of the above exception|The above exception was the direct cause)/.test(t)) return s('red', t);
+        trace.on = false;
+        trace.last = t; // repeated in the closing note if Django stops
+        return `${s(['bold', 'red'], t)}`;
+    }
+    if (name === 'web') trace.last = ''; // only an error from just before a stop is repeated
 
     const req = t.match(REQUEST);
     if (req) {
@@ -132,10 +155,13 @@ function format(name, raw) {
         const log = t.match(PYLOG);
         if (log) {
             const [, level, message] = log;
+            if (level === 'ERROR' || level === 'CRITICAL') {
+                lastMessage = '';
+                return `${s('red', g.fail)} ${s(['bold', 'red'], message)}`; // errors are never hidden
+            }
             if (/^Not Found: /.test(message) || message === lastMessage) return null;
             lastMessage = message;
             if (level === 'WARNING') return `${s('yellow', g.warn)} ${s('yellow', message)}`;
-            if (level === 'ERROR' || level === 'CRITICAL') return `${s('red', g.fail)} ${s('red', message)}`;
             return s('dim', message);
         }
         lastMessage = t;
@@ -216,7 +242,9 @@ logger.output.subscribe(({ command, text }) => {
     const lines = buffered.split('\n');
     partial.set(name, lines.pop());
     for (const l of lines) {
-        const out = format(name, l.split('\r').pop());
+        // Python on Windows ends lines with \r\n: drop that \r first. A \r inside a line means
+        // the line was redrawn (progress output), so keep only its last version.
+        const out = format(name, l.replace(/\r+$/, '').split('\r').pop());
         if (out !== null) print(label, out);
     }
     checkReady();
@@ -245,7 +273,10 @@ result.then(
         const failed = (Array.isArray(events) ? events : []).find((e) => e.exitCode !== 0 && !e.killed);
         const who = failed?.command?.name === 'web' ? 'Django' : failed?.command?.name === 'css' ? 'Tailwind' : 'A process';
         console.log(`\n  ${s(['bold', 'red'], `${g.fail} ${who} stopped with an error`)} ${s('dim', `${g.dot} the other process was stopped too`)}`);
-        if (failed?.command?.name === 'web') {
+        if (failed?.command?.name === 'web' && trace.last) {
+            console.log(`  ${s('yellow', g.arrow)} ${s('red', trace.last)}`);
+            console.log(`  ${s('yellow', g.arrow)} ${s('dim', 'The full traceback is above. Fix it, then run')} ${s('cyan', 'npm run dev')} ${s('dim', 'again')}`);
+        } else if (failed?.command?.name === 'web') {
             console.log(`  ${s('yellow', g.arrow)} ${s('dim', 'Check the lines above. Port busy? Try')} ${s('cyan', 'npm run dev -- 127.0.0.1:8001')}`);
         }
         console.log();
